@@ -1,0 +1,9 @@
+numpy==2.5.3
+scipy==1.18.1
+shapely==2.2.0
+scikit-image==0.26.0
+opencv-python-headless==5.0.0.93
+embreex==4.4.0.post1
+fast_simplification==0.2.0
+meshoptimizer==0.2.30a0
+triangle==20250106

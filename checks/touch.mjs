@@ -1,0 +1,221 @@
+// Uses the page the way a finger does, with its real draw loop running.
+import { open } from './browser.mjs';
+
+const { page, context, errors, close } = await open({ setup: 'window.SM = 512;' });
+// without a graphics card every frame is slow, so draw a smaller picture; nothing else changes
+await page.evaluate(() => window.viewer.e.resize(390, 760, 0.25, 0.25));
+
+let passed = 0, failed = 0;
+const ok = (what, good, seen) => {
+  good ? passed++ : failed++;
+  console.log(good ? 'ok  ' : 'FAIL', what, good || seen === undefined ? '' : JSON.stringify(seen));
+};
+const wait = (ms) => page.waitForTimeout(ms);
+const state = () =>
+  page.evaluate(() => {
+    const v = window.viewer, s = v.state(), n = v.a.n, $ = (id) => document.getElementById(id);
+    const labels = [...document.querySelectorAll('#tags button')].filter((b) => !b.hidden).length;
+    return { focus: n[s.focus].id, picked: s.sel >= 0 ? n[s.sel].id : null, open: +v.goalOpen[s.focus].toFixed(2), back: !$('back').hidden, spin: !$('spin').hidden, labels };
+  });
+const rest = () => page.waitForFunction(() => window.viewer.e.stillN > 3 && Math.abs(window.viewer.C.d - window.viewer.T.d) < 0.02, null, { timeout: 90000, polling: 200 });
+const goTo = async (id) => (await page.evaluate((id) => window.viewer.go(window.viewer.id(id)), id), await rest());
+const shortcut = async (text) => (await page.locator('#chips button', { hasText: text }).first().tap(), await wait(300));
+
+// a point on the screen where a finger would hit this part and nothing in front of it
+const spotOf = (id) =>
+  page.evaluate((id) => {
+    const v = window.viewer, a = v.a, cam = v.e.cam, part = v.id(id), found = [];
+    for (const leaf of a.under[part].map((k) => v.e.leaves[k])) {
+      for (let t = 0; t < 900 && found.length < 7; t++) {
+        const k = leaf.v[0] + Math.floor(((leaf.v[1] - leaf.v[0]) * t) / 900), at = [0, 1, 2].map((c) => v.e.AP[k * 3 + c] + a.off[leaf.node * 3 + c]);
+        const q = cam.position.clone().set(...at).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+        const x = ((q.x + 1) / 2) * innerWidth, y = ((1 - q.y) / 2) * innerHeight;
+        if (x < 6 || x > innerWidth - 6 || y < 80 || y > innerHeight - 250 || document.elementFromPoint(x, y)?.id !== 'view') continue;
+        const hit = v.pick(x, y);
+        if (hit >= 0 && a.path(hit).includes(part)) found.push([x, y]);
+      }
+    }
+    return found[Math.floor(found.length / 2)] || null;
+  }, id);
+const tapOn = async (id) => {
+  const spot = await spotOf(id);
+  if (!spot) return ok(`${id} can be reached by a finger`, false);
+  await page.touchscreen.tap(...spot);
+  await wait(300);
+};
+
+// ---- the closed car
+await rest();
+let s = await state();
+ok('starts with the car closed', s.focus === 'car' && s.open === 0, s);
+await tapOn('df_l');
+s = await state();
+ok('a tap on the front door opens it', s.focus === 'df_l' && s.open === 1 && s.back, s);
+await rest();
+await page.tap('#back');
+await wait(200);
+s = await state();
+ok('back returns to the whole car', s.focus === 'car' && !s.back, s);
+await rest();
+
+// ---- the slider
+const bar = await page.locator('#apart').boundingBox();
+await page.mouse.move(bar.x + 14, bar.y + 22);
+await page.mouse.down();
+for (let i = 1; i <= 6; i++) await page.mouse.move(bar.x + 14 + ((bar.width - 28) * i) / 6, bar.y + 22), await wait(60);
+await page.mouse.up();
+s = await state();
+ok('the slider pulls the car apart', s.open > 0.97, s);
+await rest();
+s = await state();
+ok('labels appear once the parts rest', s.labels >= 3, s);
+
+// ---- down into the rear motor
+await tapOn('dur');
+s = await state();
+ok('a tap on the rear drive unit opens it', s.focus === 'dur' && s.open === 1, s);
+await rest();
+const inside = await page.evaluate(() => {
+  const v = window.viewer, a = v.a, kids = a.kids[v.state().focus];
+  return { group: a.n[kids.find((k) => a.isGroup(k))].id };
+});
+await tapOn(inside.group);
+s = await state();
+ok(`a tap opens the next level (${inside.group})`, s.focus === inside.group, s);
+await rest();
+const single = await page.evaluate(() => {
+  const v = window.viewer, a = v.a;
+  return a.n[a.kids[v.state().focus].find((k) => !a.isGroup(k))].id;
+});
+await tapOn(single);
+s = await state();
+ok(`a tap picks a single part (${single})`, s.picked !== null, s);
+await page.tap('#back');
+await wait(300);
+s = await state();
+ok('back on the drive unit, "Spin it" is offered', s.focus === 'dur' && s.spin, s);
+await rest();
+const before = await page.evaluate(() => window.viewer.a.theta || 0);
+await page.tap('#spin');
+await wait(4000);
+ok('it turns the shafts', (await page.evaluate(() => window.viewer.a.theta)) > before);
+await page.tap('#spin');
+await page.click('#trail button');
+await wait(200);
+s = await state();
+ok('the path at the top leads back to the whole car', s.focus === 'car', s);
+
+// ---- light and about panels
+await page.tap('#light');
+await wait(150);
+ok('the light panel opens', await page.locator('#rig').isVisible());
+const rig = () => page.evaluate(() => window.viewer.e.rigA);
+const lights = await rig();
+await page.locator('#turn').fill('70');
+ok('the lights move', (await rig()) !== lights);
+await page.tap('#night');
+await wait(100);
+ok('dark studio', await page.evaluate(() => window.viewer.e.U.uFloorC.value.x < 0.2));
+await page.tap('#lon');
+await wait(3500);
+ok('headlights on', await page.evaluate(() => window.viewer.e.lamp > 0.5));
+await page.tap('#day');
+await page.tap('#info');
+await wait(150);
+ok('the about panel replaces the light panel', (await page.locator('#about').isVisible()) && !(await page.locator('#rig').isVisible()));
+ok('it fits the screen', await page.evaluate(() => {
+  const r = document.getElementById('about').getBoundingClientRect();
+  return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+}));
+ok('its links open outside the page', await page.evaluate(() => [...document.querySelectorAll('#about a')].every((a) => a.target === '_blank' && a.href.startsWith('https://'))));
+await page.keyboard.press('Escape');
+
+// ---- one finger turns, two fingers zoom
+const cdp = await context.newCDPSession(page);
+const fingers = (type, points = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+const angle = () => page.evaluate(() => window.viewer.T.az);
+const distance = () => page.evaluate(() => window.viewer.C.d);
+const az = await angle();
+await fingers('touchStart', [[200, 260]]);
+for (let i = 1; i < 7; i++) await fingers('touchMove', [[200 - i * 14, 260 + i * 3]]), await wait(30);
+await fingers('touchEnd');
+await wait(200);
+ok('one finger turns the car', Math.abs((await angle()) - az) > 10);
+const far = await distance();
+await fingers('touchStart', [[165, 260], [225, 260]]);
+for (let i = 1; i < 7; i++) await fingers('touchMove', [[165 - i * 10, 260], [225 + i * 10, 260]]), await wait(30);
+await fingers('touchEnd');
+await wait(6000);
+ok('two fingers zoom in', (await distance()) < far * 0.8);
+await page.locator('#chips button').nth(1).tap();
+await wait(300);
+s = await state();
+ok('a shortcut jumps to a part', s.focus !== 'car', s);
+
+// ---- the deepest groups: wheel, caliper, parking brake drive
+await goTo('wheel_rl');
+s = await state();
+ok('the rear wheel opens and can spin', s.focus === 'wheel_rl' && s.spin, s);
+await tapOn('caliper_rl');
+s = await state();
+ok('its caliper opens; nothing in it turns, so no spin', s.focus === 'caliper_rl' && !s.spin, s);
+await rest();
+await tapOn('epb_rl');
+s = await state();
+ok('the parking brake drive opens and can spin', s.focus === 'epb_rl' && s.spin, s);
+await rest();
+const gears = () =>
+  page.evaluate(() => {
+    const e = window.viewer.e, n = window.viewer.a.n;
+    const at = (id) => ((k) => [e.pd[k * 4], e.pd[k * 4 + 2], e.pd[(e.np + k) * 4 + 1]])(e.leaves.findIndex((leaf) => n[leaf.node].id === id));
+    return { sun: at('epb_sun_rl'), planet: at('epb_pl1_rl'), ring: at('epb_rin_rl') };
+  });
+const g0 = await gears();
+await page.tap('#spin');
+await wait(3000);
+const g1 = await gears();
+ok('the sun gear turns, a planet is carried round, the ring stands still', g0.sun[2] !== g1.sun[2] && g0.planet[0] !== g1.planet[0] && g0.ring.join() === g1.ring.join(), [g0, g1]);
+await page.tap('#spin');
+await shortcut('Ring gear');
+s = await state();
+ok('a part drawn from the usual design is marked "Typical design"', s.picked === 'epb_rin_rl' && (await page.locator('#text .tag').count()) === 1, s);
+await page.tap('#back');
+await wait(200);
+ok('back goes up one level', (await state()).focus === 'caliper_rl');
+await page.tap('#back');
+await wait(200);
+ok('and one more', (await state()).focus === 'wheel_rl');
+
+// ---- cooling and suspension
+await goTo('thermal');
+s = await state();
+ok('cooling offers no spin, because nothing visible turns there', s.focus === 'thermal' && !s.spin, s);
+await shortcut('Supermanifold');
+await rest();
+await shortcut('Octovalve');
+await rest();
+s = await state();
+ok('supermanifold, then Octovalve, by shortcut', s.focus === 'th_oct' && s.labels >= 5, s);
+await shortcut('Valve rotor');
+ok('and a single part in it', (await state()).picked === 'oc_rot');
+await goTo('fsus_l');
+await tapOn('fs_coil_l');
+await rest();
+await tapOn('fs_damper_l');
+s = await state();
+ok('suspension, coil-over, damper, by finger', s.focus === 'fs_damper_l', s);
+const wide = await page.evaluate(() => {
+  const v = window.viewer, bad = [];
+  v.a.n.forEach((n, i) => {
+    if (!v.a.isGroup(i)) return;
+    v.go(i);
+    if (document.documentElement.scrollWidth > innerWidth || document.getElementById('trail').getBoundingClientRect().bottom > 100) bad.push(n.id);
+  });
+  return bad;
+});
+ok('no group makes the page wider or the path taller', wide.length === 0, wide);
+
+console.log(`${passed} passed, ${failed} failed, ${errors.length} page errors`);
+errors.forEach((e) => console.log('page error:', e));
+await close();
+process.exit(failed || errors.length ? 1 : 0);

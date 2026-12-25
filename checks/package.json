@@ -1,0 +1,14 @@
+{
+  "name": "model-3-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "parts": "node parts.mjs",
+    "touch": "node touch.mjs",
+    "cover": "node cover.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "three": "0.170.0"
+  }
+}
