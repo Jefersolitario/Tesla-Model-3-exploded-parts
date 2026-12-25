@@ -9,7 +9,9 @@ A 3D study model of a dual-motor Model 3 that runs in the browser, phones includ
 
 ## Open it
 
-The page has to come from a web server; opening `index.html` as a file doesn't work. Python has a small server built in:
+**[Open the 3D car](https://jefersolitario.github.io/Tesla-Model-3-exploded-parts/)**. The shapes are about 10 MB, so the first load takes a moment.
+
+To run it on your own computer instead, it has to come from a web server; opening `index.html` as a file doesn't work. Python has a small server built in:
 
 ```
 git clone https://github.com/Jefersolitario/Tesla-Model-3-exploded-parts.git
