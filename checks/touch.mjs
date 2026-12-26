@@ -14,7 +14,7 @@ const wait = (ms) => page.waitForTimeout(ms);
 const state = () =>
   page.evaluate(() => {
     const v = window.viewer, s = v.state(), n = v.a.n, $ = (id) => document.getElementById(id);
-    const labels = [...document.querySelectorAll('#tags button')].filter((b) => !b.hidden).length;
+    const labels = [...document.querySelectorAll('#tags div')].filter((b) => !b.hidden).length;
     return { focus: n[s.focus].id, picked: s.sel >= 0 ? n[s.sel].id : null, open: +v.goalOpen[s.focus].toFixed(2), back: !$('back').hidden, spin: !$('spin').hidden, labels };
   });
 const rest = () => page.waitForFunction(() => window.viewer.e.stillN > 3 && Math.abs(window.viewer.C.d - window.viewer.T.d) < 0.02, null, { timeout: 90000, polling: 200 });
@@ -69,6 +69,29 @@ ok('the slider pulls the car apart', s.open > 0.97, s);
 await rest();
 s = await state();
 ok('labels appear once the parts rest', s.labels >= 3, s);
+
+// ---- the little i: what a part does
+const note = () =>
+  page.evaluate(() => {
+    const t = document.getElementById('tip'), r = t.getBoundingClientRect();
+    return t.hidden ? null : { name: t.querySelector('b').textContent, text: t.querySelector('p').textContent, fits: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+  });
+const label = page.locator('#tags div:not([hidden])').first(), labelName = await label.locator('button').first().textContent();
+await label.locator('.i').tap();
+await wait(250);
+let n = await note();
+s = await state();
+ok(`the i on a label says what the part does (${labelName})`, n?.name === labelName && n.text.length > 25 && n.fits && s.focus === 'car', [n, s]);
+await page.touchscreen.tap(...(await spotOf('batt')));
+await wait(300);
+s = await state();
+ok('a tap beside the note closes it and opens nothing', !(await note()) && s.focus === 'car' && s.picked === null, s);
+await page.tap('#what');
+await wait(250);
+n = await note();
+ok('so does the i beside the name in the panel', n?.name === 'Model 3' && n.fits, n);
+await page.keyboard.press('Escape');
+ok('Escape closes it', !(await note()));
 
 // ---- down into the rear motor
 await tapOn('dur');

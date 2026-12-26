@@ -3,7 +3,7 @@ Watch Tesla Model 3 explodes click and see componentes piece by piece
 
 ![The car pulled apart, with labels on its main groups](docs/apart.jpg)
 
-A 3D study model of a dual-motor Model 3 that runs in the browser, phones included. Slide to pull the car apart, then tap any section to open it further: the rear motor, its rotor, one bearing, the balls inside it. There are 653 parts in 115 groups, up to four levels deep, and each one has a short text that says what it does.
+A 3D study model of a dual-motor Model 3 that runs in the browser, phones included. Slide to pull the car apart, then tap any section to open it further: the rear motor, its rotor, one bearing, the balls inside it. There are 653 parts in 115 groups, up to four levels deep. Tap the small i beside any name to read what that part does.
 
 ![The rear drive unit, opened](docs/drive-unit.jpg)
 
@@ -33,7 +33,7 @@ Then open http://localhost:8000. The first visit needs internet, for three.js an
 
 | Folder | Contents |
 | --- | --- |
-| `web/` | The page. `app.js` handles touch and levels, `engine.js` draws the light and materials, `assembly.js` moves the parts, `parts.js` holds the texts. `car.json` and `car.bin.txt` are the shapes, written by the build. |
+| `web/` | The page. `app.js` handles touch and levels, `engine.js` draws the light and materials, `assembly.js` moves the parts, `what.js` says what each part does, `parts.js` holds the line shown when a part is open. `car.json` and `car.bin.txt` are the shapes, written by the build. |
 | `model/` | The Python that makes the shapes. `car.py` puts the car together, `driveunit.py` and `battery.py` draw the big units, and the `deep_*.py` files draw what is inside brakes, joints, dampers, pumps and valves. |
 | `checks/` | Tests for the page and the geometry. |
 

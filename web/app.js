@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Engine, gunzip } from './engine.js';
 import { Assembly } from './assembly.js';
 import { INFO, JUMP, TYPICAL } from './parts.js';
+import { DOES } from './what.js';
 
 const $ = (i) => document.getElementById(i), rad = Math.PI / 180, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const canvas = $('view'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, touch = matchMedia('(pointer:coarse)').matches;
@@ -37,7 +38,8 @@ function unpack(u8) {
 function start(e, man) {
   const a = new Assembly(e), N = a.n, id = (s) => a.id(s);
   $('count').textContent = `${e.leaves.length} parts to tap, in ${N.filter((n, i) => a.isGroup(i) && i).length} groups. `;
-  const info = (i) => INFO[N[i].d] || INFO[N[id(N[i].id.replace('__R', ''))]?.d] || INFO[N[N[i].p]?.d] || '';
+  const textOf = (T, i) => T[N[i].d] || T[N[id(N[i].id.replace('__R', ''))]?.d] || T[N[N[i].p]?.d] || '', title = (i) => i ? N[i].n : 'Model 3';
+  const write = (el, T, i) => { el.textContent = textOf(T, i); if (TYPICAL.has(N[i].d)) { const g = document.createElement('span'); g.className = 'tag'; g.textContent = 'Typical design'; el.append(' ', g); } };
   let focus = 0, sel = -1, spinning = false, theta = 0;
   const open = new Float32Array(N.length), show = new Float32Array(N.length).fill(1), hi = new Float32Array(N.length); let openRate = 4;
   const spins = man.spin.map(([s, x, z, r, ox, oz, or, only]) => ({ i: id(s), x, z, r, ox, oz, or, only: only ? id(only) : -1 }));
@@ -78,8 +80,28 @@ function start(e, man) {
   /* ------------------------------------------------ two small pop-ups: light, about */
   let shown = false;
   const pops = [['rig', 'light'], ['about', 'info']], popUp = () => pops.map(([p]) => $(p)).find(p => !p.hidden);
-  const pop = (id) => { for (const [p, b] of pops) { const on = p === id; $(p).hidden = !on; $(b).setAttribute('aria-expanded', on); } if (shown) labels(); };
+  const pop = (id) => { hush(); for (const [p, b] of pops) { const on = p === id; $(p).hidden = !on; $(b).setAttribute('aria-expanded', on); } if (shown) labels(); };
   for (const [p, b] of pops) $(b).onclick = () => pop($(p).hidden ? p : null);
+
+  /* ------------------------------------------------ what a part does: a note at the little "i" on its label or beside its name */
+  const tip = $('tip'), what = $('what'); let told = -1, asker = null, quiet = false;
+  function hush(back) {
+    if (!asker) return; const by = asker, i = told; asker = null; told = -1; tip.hidden = true; by.setAttribute('aria-expanded', false);
+    if (by !== what && i !== sel) by.parentNode.classList.remove('on'); if (back) by.focus({ preventScroll: true });
+  }
+  function note(i, by) {
+    if (asker === by) return hush(); hush();
+    if (popUp()) { pop(null); if (by !== what) by = pool.find(q => !q.hidden && +q.dataset.i === i)?.lastChild; if (!by) return; }      // closing a panel moves the labels
+    asker = by; told = i; $('tipn').textContent = title(i); write($('tipt'), DOES, i); by.setAttribute('aria-expanded', true); if (by !== what) by.parentNode.classList.add('on');
+    tip.className = ''; tip.hidden = false; const r = by.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, mid = (r.left + r.right) / 2, up = r.top - 14 - h, down = r.bottom + 14;
+    let x = clamp(mid - w / 2, 12, W - w - 12), y; const at = by.parentNode.at, bar = document.querySelector('header').getBoundingClientRect().bottom, pr = $('panel').getBoundingClientRect();
+    const cost = (y) => y < 8 || y + h > H - 8 ? 99 : (at && at[0] > x - 20 && at[0] < x + w + 20 && at[1] > y - 20 && at[1] < y + h + 20 ? 3 : 0) + (y < bar - 10) + (y + h > pr.top && x < pr.right);      // best is where it hides neither the part nor the buttons
+    if (Math.min(cost(up), cost(down)) < 99) { const above = cost(up) <= cost(down); y = above ? up : down; tip.className = above ? 'above' : 'below'; }
+    else { x = r.right + 14 + w <= W - 12 ? r.right + 14 : Math.max(12, r.left - 14 - w); y = Math.max(8, Math.min((r.top + r.bottom - h) / 2, H - h - 8)); }
+    tip.style.left = x + 'px'; tip.style.top = y + 'px'; tip.style.setProperty('--at', clamp(mid - x, 22, w - 22) + 'px'); tip.focus({ preventScroll: true });
+  }
+  what.onclick = () => note(sel >= 0 ? sel : focus, what); $('tipx').onclick = () => hush(true);
+  addEventListener('pointerdown', (p) => { quiet = !!asker && p.target === canvas; if (asker && !tip.contains(p.target) && !asker.contains(p.target)) hush(); }, true);
 
   /* ------------------------------------------------ levels */
   function go(i, how = {}) {
@@ -98,7 +120,7 @@ function start(e, man) {
 
   /* ------------------------------------------------ page text */
   function ui() {
-    const i = sel >= 0 ? sel : focus, t = $('trail'); $('name').textContent = i ? N[i].n : 'Model 3'; $('text').textContent = info(i); if (TYPICAL.has(N[i].d)) { const g = document.createElement('span'); g.className = 'tag'; g.textContent = 'Typical design'; $('text').append(' ', g); }
+    hush(); const i = sel >= 0 ? sel : focus, t = $('trail'); $('name').textContent = title(i); write($('text'), INFO, i);
     $('back').hidden = !focus; $('spin').hidden = !focus || !a.under[focus].some(k => spinOf[k] && (spinOf[k].r || spinOf[k].or) && (spinOf[k].only < 0 || a.path(focus).includes(spinOf[k].only)) && inSight(k));
     t.replaceChildren(); const h = document.createElement('h1'); h.textContent = 'Model 3, taken apart'; 
     if (!focus) t.append(h);
@@ -116,7 +138,7 @@ function start(e, man) {
   $('back').onclick = () => go(N[focus].p);
   $('spin').onclick = () => { spinning = !spinning; $('spin').textContent = spinning ? 'Stop' : 'Spin it'; };
   addEventListener('keydown', (k) => {
-    if (k.key === 'Escape') { if (popUp()) pop(null); else if (sel >= 0) { sel = -1; ui(); } else if (focus) go(N[focus].p); }
+    if (k.key === 'Escape') { if (asker) hush(true); else if (popUp()) pop(null); else if (sel >= 0) { sel = -1; ui(); } else if (focus) go(N[focus].p); }
     if (document.activeElement !== canvas) return; const s = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[k.key];
     if (s) { T.az += s[0]; T.el = clamp(T.el + s[1], 2, 86); rate = 7; reframe(); k.preventDefault(); } if (k.key === '+' || k.key === '=') zoom = clamp(zoom * .88, .16, 2.6); if (k.key === '-') zoom = clamp(zoom / .88, .16, 2.6);
   });
@@ -140,7 +162,7 @@ function start(e, man) {
     else if (P.size === 2) { moved = 99; const [u, v] = [...P.values()], d = Math.hypot(u[0] - v[0], u[1] - v[1]), m = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2]; if (pinch) { zoom = clamp(zoom * pinch.d / d, .16, 2.6); slide(m[0] - pinch.m[0], m[1] - pinch.m[1]); } pinch = { d, m }; rate = 14; }
   });
   function slide(dx, dy) { const k = 2 * Math.tan(cam.fov * rad / 2) * C.d / H, ca = Math.cos(C.az * rad), sa = Math.sin(C.az * rad), se = Math.sin(C.el * rad), ce = Math.cos(C.el * rad); const x = -dx * k, y = dy * k; pan[0] += -sa * x - ca * se * y; pan[1] += ca * x - sa * se * y; pan[2] += ce * y; rate = 14; }
-  const up = (p) => { if (!P.delete(p.pointerId)) return; pinch = null; if (P.size === 0) { if (moved < 7 && performance.now() - downT < 600 && p.type === 'pointerup') tap(p.clientX, p.clientY); else if (Math.abs(vel[0]) + Math.abs(vel[1]) > .4 && !calm) { T.az += vel[0] * 5; T.el = clamp(T.el + vel[1] * 4, 2, 86); rate = 5; reframe(); } } };
+  const up = (p) => { if (!P.delete(p.pointerId)) return; pinch = null; if (P.size === 0) { if (moved < 7 && performance.now() - downT < 600 && p.type === 'pointerup') { if (!quiet) tap(p.clientX, p.clientY); } else if (Math.abs(vel[0]) + Math.abs(vel[1]) > .4 && !calm) { T.az += vel[0] * 5; T.el = clamp(T.el + vel[1] * 4, 2, 86); rate = 5; reframe(); } } };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('contextmenu', (p) => p.preventDefault());
   canvas.addEventListener('wheel', (w) => { w.preventDefault(); zoom = clamp(zoom * Math.exp(clamp(w.deltaY, -120, 120) * .0016), .16, 2.6); rate = 9; }, { passive: false });
   if (!touch) canvas.addEventListener('pointermove', (p) => { if (P.size) return; clearTimeout(up.t); up.t = setTimeout(() => { const h = pick(p.clientX, p.clientY); canvas.style.cursor = h >= 0 ? 'pointer' : 'grab'; }, 60); });
@@ -172,14 +194,19 @@ function start(e, man) {
     for (const k of a.under[i]) { const L = e.leaves[k]; if (N[L.node].x === 2) continue; const st = Math.max(1, ((L.v[1] - L.v[0]) / 300) | 0); for (let v = L.v[0]; v < L.v[1]; v += st) { const d = (e.AP[v * 3] - c[0]) ** 2 + (e.AP[v * 3 + 1] - c[1]) ** 2 + (e.AP[v * 3 + 2] - c[2]) ** 2 * .5; if (d < best) { best = d; r = [e.AP[v * 3], e.AP[v * 3 + 1], e.AP[v * 3 + 2]]; n = L.node; } } }
     return anchors[i] = { p: r, n };
   }
-  const width = (s) => { if (!widths.has(s)) { ctx.font = '500 14px Barlow,system-ui,sans-serif'; widths.set(s, Math.ceil(ctx.measureText(s).width) + 20); } return widths.get(s); };
+  const width = (s) => { if (!widths.has(s)) { ctx.font = '500 14px Barlow,system-ui,sans-serif'; widths.set(s, Math.ceil(ctx.measureText(s).width) + 41); }      // the name, and room for the i
+    return widths.get(s); };
   const MAIN = ['roofg', 'hood', 'df_l', 'bump_f', 'batt', 'dur', 'duf', 'biw', 'cabin', 'wheel_fl', 'fsus_l', 'thermal', 'trunk', 'fend_l', 'bump_r', 'side_l', 'ws', 'frunk', 'rack', 'sub_f', 'head_l', 'comp', 'hv', 'wheel_rl', 'rsus_l', 'boot', 'rearg', 'shaft_f_l', 'port'].map(id);
   const seg = (x0, y0, x1, y1, r) => {        // does a line cross a rectangle
     let a0 = 0, a1 = 1; const d = [x1 - x0, y1 - y0], o = [x0, y0]; for (let k = 0; k < 2; k++) { const lo = r[k] - 3, hi2 = r[k + 2] + 3; if (Math.abs(d[k]) < 1e-6) { if (o[k] < lo || o[k] > hi2) return false; } else { let u = (lo - o[k]) / d[k], v = (hi2 - o[k]) / d[k]; if (u > v) [u, v] = [v, u]; a0 = Math.max(a0, u); a1 = Math.min(a1, v); if (a0 > a1) return false; } } return true;
   };
+  const label = (box) => {                    // a name that opens the part, and an i that says what it does
+    const el = document.createElement('div'), name = document.createElement('button'), i = document.createElement('button'); name.tabIndex = i.tabIndex = -1; i.className = 'i'; i.append(what.firstElementChild.cloneNode(true));
+    name.onclick = () => choose(+el.dataset.i); i.onclick = () => note(+el.dataset.i, i); el.append(name, i); box.append(el); return el;
+  };
   /* callouts: every label goes to the free space around the model when there is any, with a line to its part */
   function labels(on = true) {
-    const box = $('tags'), wires = $('wires'); if (!on) { if (shown) { shown = false; box.style.opacity = 0; box.style.visibility = 'hidden'; } return; }
+    const box = $('tags'), wires = $('wires'); if (!on) { if (asker && asker !== what) hush(); if (shown) { shown = false; box.style.opacity = 0; box.style.visibility = 'hidden'; } return; }
     const pr = $('panel').getBoundingClientRect(); Object.assign(safe, { px0: pr.left, py0: pr.top, px1: pr.right, py1: pr.bottom }); if (pr.width >= W * .7) safe.y1 = pr.top - 8;      // a longer text makes the panel taller
     const list = []; if (open[focus] > .35) for (const i of (focus ? a.kids[focus] : MAIN)) if (a.eff[i] > .6) list.push(i);
     if (sel >= 0) { const q = list.indexOf(sel); if (q >= 0) list.splice(q, 1); list.unshift(sel); }
@@ -213,8 +240,8 @@ function start(e, man) {
       if (!best || (best.s > 250 && q.i !== sel)) continue; rects.push(best.r); lines.push(best.l); out.push({ q, r: best.r, l: best.l });
     }
     let d = ''; out.forEach(({ q, r, l }, k) => {
-      let el = pool[k]; if (!el) { el = pool[k] = document.createElement('button'); el.tabIndex = -1; el.onclick = () => choose(+el.dataset.i); box.append(el); }
-      if (el.dataset.i !== String(q.i)) { el.dataset.i = q.i; el.textContent = N[q.i].n; } el.className = q.i === sel ? 'on' : ''; el.style.transform = `translate(${r[0].toFixed(1)}px,${r[1].toFixed(1)}px)`; el.style.width = q.w + 'px'; el.hidden = false;
+      const el = pool[k] || (pool[k] = label(box)); if (el.dataset.i !== String(q.i)) { el.dataset.i = q.i; el.firstChild.textContent = N[q.i].n; el.lastChild.setAttribute('aria-label', 'What it does: ' + N[q.i].n); }
+      el.className = q.i === sel || q.i === told ? 'on' : ''; el.at = l; el.style.transform = `translate(${r[0].toFixed(1)}px,${r[1].toFixed(1)}px)`; el.style.width = q.w + 'px'; el.hidden = false;
       d += `M${l[0].toFixed(1)} ${l[1].toFixed(1)}L${l[2].toFixed(1)} ${l[3].toFixed(1)}M${(l[0] - 2.6).toFixed(1)} ${l[1].toFixed(1)}a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0`;
     });
     for (let k = out.length; k < pool.length; k++) pool[k].hidden = true; wires.firstElementChild.setAttribute('d', d); wires.lastElementChild.setAttribute('d', d); if (!shown) { shown = true; box.style.opacity = 1; box.style.visibility = 'visible'; }
@@ -223,7 +250,7 @@ function start(e, man) {
   /* ------------------------------------------------ sizes */
   let scale = touch ? 1.25 : 1; const dpr = () => window.devicePixelRatio || 1;
   function layout() {
-    W = innerWidth; H = innerHeight; const p = $('panel').getBoundingClientRect(), top = Math.min(96, document.querySelector('header').getBoundingClientRect().bottom), side = p.width < W * .7;
+    hush(); W = innerWidth; H = innerHeight; const p = $('panel').getBoundingClientRect(), top = Math.min(96, document.querySelector('header').getBoundingClientRect().bottom), side = p.width < W * .7;
     const x0 = side ? p.right + 12 : 12, x1 = W - 12, y0 = top, y1 = side ? H - 18 : p.top - 8; safe = { x0, x1, y0: top, y1, cx: (x0 + x1) / W - 1, cy: 1 - (y0 + y1) / H, hx: (x1 - x0) / W, hy: Math.max(.2, (y1 - y0) / H), px0: p.left, py0: p.top, px1: p.right, py1: p.bottom };
     const asp = (x1 - x0) / (y1 - y0); a.k = asp < 1 ? [.62, .66, 1.22] : [1, 1, 1];
     cam.fov = W < H ? 32 : 28; cam.aspect = W / H; cam.updateProjectionMatrix(); cam.projectionMatrix.elements[8] = -safe.cx; cam.projectionMatrix.elements[9] = -safe.cy;
@@ -264,7 +291,7 @@ function start(e, man) {
   go(0, { first: true }); layout(); followTheme(); Object.assign(C, { d: T.d * 1.04, x: T.x, y: T.y, z: T.z }); rate = calm ? 60 : 1.5;
   for (let i = 0; i < 3; i++) run(.016, .016); e.presample(touch ? 16 : 24);
   $('bar').style.width = '100%'; $('load').classList.add('gone'); setTimeout(() => $('load').remove(), 800);
-  window.viewer = { info, e, a, go, choose, id, run, C, T, goalOpen, open, state: () => ({ focus, sel }), setSel: (i) => { sel = i; ui(); }, layout, labels, pick, tap, snap: () => { open.set(goalOpen); a.fade.set(show); Object.assign(C, { az: T.az, el: T.el, d: T.d * zoom, x: T.x + pan[0], y: T.y + pan[1], z: T.z + pan[2] }); geo = 2; } };
+  window.viewer = { note, e, a, go, choose, id, run, C, T, goalOpen, open, state: () => ({ focus, sel }), setSel: (i) => { sel = i; ui(); }, layout, labels, pick, tap, snap: () => { open.set(goalOpen); a.fade.set(show); Object.assign(C, { az: T.az, el: T.el, d: T.d * zoom, x: T.x + pan[0], y: T.y + pan[1], z: T.z + pan[2] }); geo = 2; } };
   if (!window.HOLD) requestAnimationFrame(tick);
   // when a newer version of the page replaces this one, stay on the same part
   const hot = window.claude?.hot; hot?.snapshot?.(() => ({ part: N[focus].id, apart: goalOpen[0], az: T.az, el: T.el }));

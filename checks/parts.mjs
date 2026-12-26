@@ -1,6 +1,7 @@
 // Counts the parts and finds parts without a text, texts without a part, and texts too long for a phone. Needs no browser.
 import fs from 'node:fs';
 import { INFO, JUMP } from '../web/parts.js';
+import { DOES } from '../web/what.js';
 
 const { nodes } = JSON.parse(fs.readFileSync(new URL('../web/car.json', import.meta.url)));
 const kids = nodes.map(() => []);
@@ -15,6 +16,9 @@ const problems = {
   'text never used': Object.keys(INFO).filter((k) => !used.has(k)),
   'shortcut to a missing part': JUMP.map((j) => j[0]).filter((id) => !nodes.some((n) => n.id === id)),
   'text over 175 characters': Object.keys(INFO).filter((k) => String(INFO[k]).length > 175),
+  'no note on what it does': nodes.filter((n) => !DOES[n.d]).map((n) => n.id),
+  'note never used': Object.keys(DOES).filter((k) => !used.has(k)),
+  'note over 200 characters': Object.keys(DOES).filter((k) => String(DOES[k]).length > 200),
 };
 for (const [what, list] of Object.entries(problems)) console.log(`${what}: ${list.length ? list.join(' ') : 'none'}`);
 process.exit(Object.values(problems).some((l) => l.length) ? 1 : 0);
