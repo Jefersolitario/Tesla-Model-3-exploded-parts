@@ -4,10 +4,11 @@ import { Engine, gunzip } from './engine.js';
 import { Assembly } from './assembly.js';
 import { INFO, JUMP, TYPICAL } from './parts.js';
 import { DOES } from './what.js';
+import { Play } from './play.js';
 
 const $ = (i) => document.getElementById(i), rad = Math.PI / 180, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const canvas = $('view'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, touch = matchMedia('(pointer:coarse)').matches;
-const BYTES = 9610360;                              // size of the geometry file, for the progress bar
+const BYTES = 9606496;                              // size of the geometry file, for the progress bar
 const fail = (t) => { $('msg').textContent = t; $('bar').parentNode.hidden = true; };
 
 async function get(url, onBytes) {
@@ -25,25 +26,23 @@ function unpack(u8) {
 
 (async () => {
   if (!canvas.getContext || !document.createElement('canvas').getContext('webgl2')) return fail('This page needs WebGL 2, which this browser does not offer. Try a current version of Safari, Chrome, Edge or Firefox.');
-  let man, raw;
+  let man, raw, table;
   try {
-    const [m, b] = await Promise.all([get('car.json'), get(window.CAR_BIN || 'car.bin.txt', (n) => { $('bar').style.width = clamp(n / (window.CAR_BYTES || BYTES) * 92, 0, 92) + '%'; })]);
-    man = JSON.parse(new TextDecoder().decode(m)); raw = await gunzip(unpack(b).buffer);
+    const [m, b, t] = await Promise.all([get('car.json'), get(window.CAR_BIN || 'car.bin.txt', (n) => { $('bar').style.width = clamp(n / (window.CAR_BYTES || BYTES) * 92, 0, 92) + '%'; }), get('motion.json')]);
+    man = JSON.parse(new TextDecoder().decode(m)); table = JSON.parse(new TextDecoder().decode(t)); raw = await gunzip(unpack(b).buffer);
   } catch (e) { console.error(e); return fail('The parts did not load. Check the connection and reload the page.'); }
   $('msg').textContent = 'Setting up the studio'; $('bar').style.width = '96%'; await new Promise(r => setTimeout(r, 30));
   let e; try { e = new Engine(canvas, { mobile: touch, keep: !!window.KEEP, shadow: window.SM, lost: () => location.reload() }); e.load(man, raw); } catch (x) { console.error(x); return fail('The 3D view could not start on this device.'); }
-  start(e, man);
+  start(e, man, table);
 })();
 
-function start(e, man) {
+function start(e, man, table) {
   const a = new Assembly(e), N = a.n, id = (s) => a.id(s);
   $('count').textContent = `${e.leaves.length} parts to tap, in ${N.filter((n, i) => a.isGroup(i) && i).length} groups. `;
   const textOf = (T, i) => T[N[i].d] || T[N[id(N[i].id.replace('__R', ''))]?.d] || T[N[N[i].p]?.d] || '', title = (i) => i ? N[i].n : 'Model 3';
   const write = (el, T, i) => { el.textContent = textOf(T, i); if (TYPICAL.has(N[i].d)) { const g = document.createElement('span'); g.className = 'tag'; g.textContent = 'Typical design'; el.append(' ', g); } };
-  let focus = 0, sel = -1, spinning = false, theta = 0;
+  let focus = 0, sel = -1;
   const open = new Float32Array(N.length), show = new Float32Array(N.length).fill(1), hi = new Float32Array(N.length); let openRate = 4;
-  const spins = man.spin.map(([s, x, z, r, ox, oz, or, only]) => ({ i: id(s), x, z, r, ox, oz, or, only: only ? id(only) : -1 }));
-  const spinOf = e.leaves.map(L => { let i = L.node; while (i >= 0) { const s = spins.find(q => q.i === i); if (s) return s; i = N[i].p; } return null; });
 
   /* ------------------------------------------------ camera: orbit around a framed box */
   const cam = e.cam, C = { az: 58, el: 7, d: 9, x: 0, y: 0, z: .6 }, T = { az: 36, el: 9, d: 9, x: 0, y: 0, z: .6 };
@@ -65,7 +64,7 @@ function start(e, man) {
   const liftFor = (i) => { if (!i) return 0; const o = goalOpen.slice(); o[i] = 1; const keep = a.up[i]; a.up[i] = 0; const b = a.box(i, o); a.up[i] = keep; return Math.max(0, .07 - b[2] - raise(N[i].p)); };
   const lift = {}, raise = (i) => { let l = 0; for (; i > 0; i = N[i].p) l += (lift[i] || 0) * goalOpen[i]; return l; };      // how far a group and everything it sits in are held above the floor
   const boxGoal = (i) => { const b = a.box(i, goalOpen), l = raise(i); b[2] += l; b[5] += l; return b; };
-  function reframe() { const b = boxGoal(focus), m = i0(focus) ? .93 + .05 * goalOpen[0] : 1.0, f = frameOf(b, T.az, T.el); T.d = f.d * m; T.x = f.c[0]; T.y = f.c[1]; T.z = f.c[2]; }
+  function reframe() { const b = play.V ? play.frameBox() : boxGoal(focus), m = i0(focus) ? .93 + .05 * goalOpen[0] : 1.0, f = frameOf(b, T.az, T.el); T.d = f.d * m; T.x = f.c[0]; T.y = f.c[1]; T.z = f.c[2]; }
   const i0 = (i) => i === 0;
   /* a group can name its best angle; otherwise try a few and keep the one that shows it largest */
   function bestView(i) {
@@ -105,23 +104,24 @@ function start(e, man) {
 
   /* ------------------------------------------------ levels */
   function go(i, how = {}) {
-    if (popUp()) pop(null);
-    focus = i; sel = -1; zoom = 1; pan = [0, 0, 0]; spinning = false; $('spin').textContent = 'Spin it';
+    if (popUp()) pop(null); const playing = play.on; if (playing) play.stop(true);
+    focus = i; sel = -1; zoom = 1; pan = [0, 0, 0];
     const keep = new Set(a.path(i));
     N.forEach((n, j) => { show[j] = 1; if (n.p >= 0 && keep.has(n.p) && !keep.has(j) && n.p !== i) show[j] = 0; if (a.isGroup(j) && j !== 0 && !keep.has(j)) goalOpen[j] = 0; });
     if (i) { goalOpen[i] = 1; lift[i] = liftFor(i); const v = bestView(i); T.az = near360(v.az, C.az); T.el = v.el; }
     else if (!how.first) { T.az = near360(goalOpen[0] > .3 ? 38 : 36, C.az); T.el = goalOpen[0] > .3 ? 15 : 9; }
-    openRate = 3.4; rate = calm ? 60 : 2.6; reframe(); ui();
+    openRate = 3.4; rate = calm ? 60 : 2.6; if (playing && play.kindOf(i)) return play.start(); reframe(); ui();      // while it runs, the next part runs too
   }
   function choose(i) { if (a.isGroup(i)) go(i); else { sel = sel === i ? -1 : i; ui(); } }
   const childAt = (leafNode) => { const p = a.path(leafNode), k = p.indexOf(focus); return k >= 0 && p.length > k + 1 ? p[k + 1] : -1; };
 
-  const inSight = (k) => { for (let i = e.leaves[k].node; i >= 0 && i !== focus; i = N[i].p) if (N[i].x && N[i].p !== focus) return false; return true; };      // not tucked away inside a closed group
+  const inSight = (k, g) => { for (let i = e.leaves[k].node; i >= 0 && i !== g; i = N[i].p) if (N[i].x && N[i].p !== g) return false; return true; };      // not tucked away inside a closed group
 
   /* ------------------------------------------------ page text */
   function ui() {
-    hush(); const i = sel >= 0 ? sel : focus, t = $('trail'); $('name').textContent = title(i); write($('text'), INFO, i);
-    $('back').hidden = !focus; $('spin').hidden = !focus || !a.under[focus].some(k => spinOf[k] && (spinOf[k].r || spinOf[k].or) && (spinOf[k].only < 0 || a.path(focus).includes(spinOf[k].only)) && inSight(k));
+    hush(); const i = sel >= 0 ? sel : focus, t = $('trail'), live = play.on && play.V; $('name').textContent = title(i); if (live && sel < 0) play.say(); else write($('text'), INFO, i);
+    document.body.classList.toggle('live', !!live);
+    $('back').hidden = !focus; $('play').hidden = !play.kindOf(focus);
     t.replaceChildren(); const h = document.createElement('h1'); h.textContent = 'Model 3, taken apart'; 
     if (!focus) t.append(h);
     else { const up = a.path(focus).slice(0, -1), far = up.length > 2; (far ? [0, -1, up[up.length - 1]] : up).forEach((k, q) => { if (q) { const s = document.createElement('span'); s.textContent = '/'; s.setAttribute('aria-hidden', 'true'); t.append(s); } const x = document.createElement(k < 0 ? 'span' : 'button'); x.textContent = k < 0 ? '…' : k ? N[k].n : 'Whole car'; if (k >= 0) x.onclick = () => go(k); t.append(x); }); }
@@ -136,10 +136,14 @@ function start(e, man) {
   }
   $('apart').addEventListener('input', (v) => { goalOpen[focus] = v.target.value / 1000; openRate = 11; v.target.style.setProperty('--p', v.target.value / 10 + '%'); if (!focus && zoom === 1) { const t = goalOpen[0]; T.el = Math.max(T.el, 9 + 6 * t); } rate = 6; reframe(); });
   $('back').onclick = () => go(N[focus].p);
-  $('spin').onclick = () => { spinning = !spinning; $('spin').textContent = spinning ? 'Stop' : 'Spin it'; };
+  /* ------------------------------------------------ play: the parts come together and run */
+  const play = new Play({ e, a, man, table, id, show, goalOpen, get, unpack, gunzip, $, focus: () => focus, inSight, wide: () => W >= H,
+    aim: (az, el) => { T.az = near360(az, C.az); T.el = el; zoom = 1; pan = [0, 0, 0]; openRate = 4.2; rate = calm ? 60 : 2.6; },
+    arrived: () => ['car', 'dur', 'dur_sta', 'dur_rot'].every(s => open[id(s)] < .004),
+    page: () => { sel = -1; ui(); layout(); }, back: () => { sel = -1; const keep = new Set(a.path(focus)); N.forEach((n, j) => { show[j] = n.p >= 0 && keep.has(n.p) && !keep.has(j) && n.p !== focus ? 0 : 1; }); if (focus) { const v = bestView(focus); T.az = near360(v.az, C.az); T.el = v.el; } else { T.az = near360(goalOpen[0] > .3 ? 38 : 36, C.az); T.el = goalOpen[0] > .3 ? 15 : 9; } openRate = 3.4; rate = calm ? 60 : 2.6; ui(); layout(); } });
   addEventListener('keydown', (k) => {
     if (k.key === 'Escape') { if (asker) hush(true); else if (popUp()) pop(null); else if (sel >= 0) { sel = -1; ui(); } else if (focus) go(N[focus].p); }
-    if (document.activeElement !== canvas) return; const s = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[k.key];
+    if (document.activeElement !== canvas) return; if (k.key === ' ' && !$('play').hidden) { $('play').click(); k.preventDefault(); } const s = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[k.key];
     if (s) { T.az += s[0]; T.el = clamp(T.el + s[1], 2, 86); rate = 7; reframe(); k.preventDefault(); } if (k.key === '+' || k.key === '=') zoom = clamp(zoom * .88, .16, 2.6); if (k.key === '-') zoom = clamp(zoom / .88, .16, 2.6);
   });
 
@@ -171,9 +175,10 @@ function start(e, man) {
   const ro = new THREE.Vector3(), rd = new THREE.Vector3(), inv = new THREE.Matrix4();
   function pick(px, py) {
     inv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert(); rd.set(px / W * 2 - 1, 1 - py / H * 2, .9).applyMatrix4(inv); ro.setFromMatrixPosition(cam.matrixWorld); rd.sub(ro).normalize();
-    let best = 1e9, hit = -1; const A = e.AP, dx = rd.x, dy = rd.y, dz = rd.z;
+    let best = 1e9, hit = -1; const A = e.AP;
     e.leaves.forEach((L, k) => {
-      if (!e.vis[k] || a.eff[L.node] < .5) return; const i = L.node, ox = ro.x - a.off[i * 3], oy = ro.y - a.off[i * 3 + 1], oz = ro.z - a.off[i * 3 + 2], b = L.box;
+      if (!e.vis[k] || a.eff[L.node] < .5) return; const i = L.node, T = a.motion.pose[k], b = L.box, back = (x, y, z) => { const q = T, cx = -q[1] * z + q[2] * y + q[3] * x, cy = -q[2] * x + q[0] * z + q[3] * y, cz = -q[0] * y + q[1] * x + q[3] * z; return [x + 2 * (-q[1] * cz + q[2] * cy), y + 2 * (-q[2] * cx + q[0] * cz), z + 2 * (-q[0] * cy + q[1] * cx)]; };      // into the part's own frame, in case it has turned
+      const [ox, oy, oz] = back(ro.x - a.off[i * 3] - T[4], ro.y - a.off[i * 3 + 1] - T[5], ro.z - a.off[i * 3 + 2] - T[6]), [dx, dy, dz] = back(rd.x, rd.y, rd.z);
       let t0 = 0, t1 = best; for (const [o, d, lo, hi2] of [[ox, dx, b.min.x, b.max.x], [oy, dy, b.min.y, b.max.y], [oz, dz, b.min.z, b.max.z]]) { let u = (lo - o) / d, v = (hi2 - o) / d; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); } if (!(t0 <= t1)) return;
       for (let c = 0; c < 2; c++) { const X = e.IX[c], s = L.r[c][0], n = s + L.r[c][1]; for (let q = s; q < n; q += 3) {
         const i0 = X[q] * 3, i1 = X[q + 1] * 3, i2 = X[q + 2] * 3, ax = A[i0], ay = A[i0 + 1], az = A[i0 + 2], e1x = A[i1] - ax, e1y = A[i1 + 1] - ay, e1z = A[i1 + 2] - az, e2x = A[i2] - ax, e2y = A[i2 + 1] - ay, e2z = A[i2 + 2] - az;
@@ -250,8 +255,8 @@ function start(e, man) {
   /* ------------------------------------------------ sizes */
   let scale = touch ? 1.25 : 1; const dpr = () => window.devicePixelRatio || 1;
   function layout() {
-    hush(); W = innerWidth; H = innerHeight; const p = $('panel').getBoundingClientRect(), top = Math.min(96, document.querySelector('header').getBoundingClientRect().bottom), side = p.width < W * .7;
-    const x0 = side ? p.right + 12 : 12, x1 = W - 12, y0 = top, y1 = side ? H - 18 : p.top - 8; safe = { x0, x1, y0: top, y1, cx: (x0 + x1) / W - 1, cy: 1 - (y0 + y1) / H, hx: (x1 - x0) / W, hy: Math.max(.2, (y1 - y0) / H), px0: p.left, py0: p.top, px1: p.right, py1: p.bottom };
+    hush(); W = innerWidth; H = innerHeight; const p = $('panel').getBoundingClientRect(), top = Math.min(96, document.querySelector('header').getBoundingClientRect().bottom), side = p.width < W * .7, k = $('key').offsetHeight;
+    const x0 = side ? p.right + 12 : 12, x1 = W - 12, y0 = top, y1 = side ? H - 18 : p.top - (k ? k + 16 : 8); safe = { x0, x1, y0: top, y1, cx: (x0 + x1) / W - 1, cy: 1 - (y0 + y1) / H, hx: (x1 - x0) / W, hy: Math.max(.2, (y1 - y0) / H), px0: p.left, py0: p.top, px1: p.right, py1: p.bottom };
     const asp = (x1 - x0) / (y1 - y0); a.k = asp < 1 ? [.62, .66, 1.22] : [1, 1, 1];
     cam.fov = W < H ? 32 : 28; cam.aspect = W / H; cam.updateProjectionMatrix(); cam.projectionMatrix.elements[8] = -safe.cx; cam.projectionMatrix.elements[9] = -safe.cy;
     e.resize(W, H, Math.min(dpr(), scale), Math.min(dpr(), touch ? 2 : 1.6)); reframe(); geo = 3;
@@ -267,11 +272,11 @@ function start(e, man) {
   }
   function run(dt, real) {
     const R = calm ? 200 : 1; let g = step(open, goalOpen, openRate * R, dt); g = step(a.fade, show, 9 * R, dt) || g; hiGoal.fill(0); if (sel >= 0) hiGoal[sel] = 1; const h = step(hi, hiGoal, 10 * R, dt);
-    if (spinning) { theta += dt * 5.5; g = true; }
+    if (play.on || !play.settled) { play.step(dt); g = true; }
     if (Math.abs(lampGoal - e.lamp) > .004) { e.lamp += (lampGoal - e.lamp) * (1 - Math.exp(-dt * 8)); geo = Math.max(geo, 1); }
     if (g || h || geo > 0) {
       a.open.set(open); a.hi.set(hi); for (const k in lift) a.up[k] = lift[k] * open[k];
-      a.spinOf = spinOf; a.theta = theta; a.force = new Set(a.path(focus)); a.update(); e.setVisible(k => a.leafVisible(k)); const b = a.visBox(); if (b[0] < 1e8) { e.box.min.set(b[0], b[1], b[2]); e.box.max.set(b[3], b[4], b[5]); }
+      a.force = play.force || new Set(a.path(focus)); a.cut = play.cutLeaves; a.update(); e.setVisible(k => a.leafVisible(k)); const b = a.visBox(); if (b[0] < 1e8) { e.box.min.set(b[0], b[1], b[2]); e.box.max.set(b[3], b[4], b[5]); }
     }
     const k = 1 - Math.exp(-dt * rate * R), d0 = C.d; let cm = 0; const gd = T.d * zoom;
     for (const [q, v] of [['az', T.az], ['el', T.el], ['x', T.x + pan[0]], ['y', T.y + pan[1]], ['z', T.z + pan[2]], ['d', gd]]) { const d = v - C[q]; cm = Math.max(cm, Math.abs(d) / (q === 'az' || q === 'el' ? 40 : Math.max(.2, d0))); C[q] += d * k; }
@@ -291,7 +296,7 @@ function start(e, man) {
   go(0, { first: true }); layout(); followTheme(); Object.assign(C, { d: T.d * 1.04, x: T.x, y: T.y, z: T.z }); rate = calm ? 60 : 1.5;
   for (let i = 0; i < 3; i++) run(.016, .016); e.presample(touch ? 16 : 24);
   $('bar').style.width = '100%'; $('load').classList.add('gone'); setTimeout(() => $('load').remove(), 800);
-  window.viewer = { note, e, a, go, choose, id, run, C, T, goalOpen, open, state: () => ({ focus, sel }), setSel: (i) => { sel = i; ui(); }, layout, labels, pick, tap, snap: () => { open.set(goalOpen); a.fade.set(show); Object.assign(C, { az: T.az, el: T.el, d: T.d * zoom, x: T.x + pan[0], y: T.y + pan[1], z: T.z + pan[2] }); geo = 2; } };
+  window.viewer = { play, note, e, a, go, choose, id, run, C, T, goalOpen, open, state: () => ({ focus, sel }), setSel: (i) => { sel = i; ui(); }, layout, labels, pick, tap, snap: () => { open.set(goalOpen); a.fade.set(show); Object.assign(C, { az: T.az, el: T.el, d: T.d * zoom, x: T.x + pan[0], y: T.y + pan[1], z: T.z + pan[2] }); geo = 2; } };
   if (!window.HOLD) requestAnimationFrame(tick);
   // when a newer version of the page replaces this one, stay on the same part
   const hot = window.claude?.hot; hot?.snapshot?.(() => ({ part: N[focus].id, apart: goalOpen[0], az: T.az, el: T.el }));

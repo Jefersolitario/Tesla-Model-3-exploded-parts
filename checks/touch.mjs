@@ -15,7 +15,7 @@ const state = () =>
   page.evaluate(() => {
     const v = window.viewer, s = v.state(), n = v.a.n, $ = (id) => document.getElementById(id);
     const labels = [...document.querySelectorAll('#tags div')].filter((b) => !b.hidden).length;
-    return { focus: n[s.focus].id, picked: s.sel >= 0 ? n[s.sel].id : null, open: +v.goalOpen[s.focus].toFixed(2), back: !$('back').hidden, spin: !$('spin').hidden, labels };
+    return { focus: n[s.focus].id, picked: s.sel >= 0 ? n[s.sel].id : null, open: +v.goalOpen[s.focus].toFixed(2), back: !$('back').hidden, play: !$('play').hidden, on: v.play.on, labels };
   });
 const rest = () => page.waitForFunction(() => window.viewer.e.stillN > 3 && Math.abs(window.viewer.C.d - window.viewer.T.d) < 0.02, null, { timeout: 90000, polling: 200 });
 const goTo = async (id) => (await page.evaluate((id) => window.viewer.go(window.viewer.id(id)), id), await rest());
@@ -116,17 +116,60 @@ ok(`a tap picks a single part (${single})`, s.picked !== null, s);
 await page.tap('#back');
 await wait(300);
 s = await state();
-ok('back on the drive unit, "Spin it" is offered', s.focus === 'dur' && s.spin, s);
+ok('back on the drive unit, Play is offered', s.focus === 'dur' && s.play && !s.on, s);
 await rest();
-const before = await page.evaluate(() => window.viewer.a.theta || 0);
-await page.tap('#spin');
-await wait(4000);
-ok('it turns the shafts', (await page.evaluate(() => window.viewer.a.theta)) > before);
-await page.tap('#spin');
+
+// ---- play: the motor's field
+const run = () =>
+  page.evaluate(() => {
+    const v = window.viewer, p = v.play, m = p.motion.s;
+    const reads = [...document.querySelectorAll('#reads div')].map((d) => d.textContent), key = document.getElementById('key');
+    return { on: p.on, view: p.view, rotor: m.rear, rack: m.rack, wheel: m.turn.fl, speed: p.drive.v * 3.6, disc: !!p.disc?.visible, amps: p.field?.i.map(Math.round), legend: key.classList.contains('bar') && !key.hidden, reads, open: v.goalOpen[v.state().focus], text: document.getElementById('text').textContent };
+  });
+await page.tap('#play');
+await page.waitForFunction(() => window.viewer.play.disc?.visible, null, { timeout: 120000, polling: 200 });
+let r0 = await run();
+await wait(3000);
+let r1 = await run();
+ok('Play puts the motor together, cuts it open and shows the magnetic field', r1.on && r1.view === 'b' && r1.disc && r1.legend && r1.open === 0, r1);
+ok('the rotor turns and the three phase currents follow it', r1.rotor > r0.rotor && r1.amps.join() !== r0.amps.join() && Math.abs(r1.amps.reduce((a, b) => a + b)) < 3, [r0, r1]);
+await page.locator('#knobs input').nth(1).fill('-340');
+await wait(1500);
+r1 = await run();
+ok('negative torque makes it a generator', r1.reads[0].includes('−'), r1.reads);
+await page.locator('#views button', { hasText: 'Electric field' }).tap();
+await wait(1500);
+r1 = await run();
+ok('the electric field has its own colors', r1.view === 'e' && r1.disc && r1.legend, r1);
+await page.locator('#views button', { hasText: 'Gears' }).tap();
+await wait(2000);
+r1 = await run();
+ok('the gears run without the cut', r1.view === 'gears' && !r1.disc && !r1.legend, r1);
+await page.tap('#play');
+await wait(600);
+s = await state();
+ok('Stop leaves the drive unit as it was: apart', !s.on && s.focus === 'dur' && s.open === 1, s);
 await page.click('#trail button');
 await wait(200);
 s = await state();
 ok('the path at the top leads back to the whole car', s.focus === 'car', s);
+await rest();
+
+// ---- play: the whole car drives
+await page.tap('#play');
+await page.waitForFunction(() => window.viewer.play.drive.v > 1, null, { timeout: 120000, polling: 200 });
+r1 = await run();
+ok('the car speeds up and its wheels turn', r1.on && r1.speed > 1 && r1.wheel > 0 && r1.open === 0, r1);
+await page.locator('#knobs input').nth(0).fill('30');
+await page.locator('#knobs input').nth(1).fill('-300');
+await wait(6000);
+r1 = await run();
+ok('the sliders take over: steering left moves the rack left', !(await page.evaluate(() => window.viewer.play.auto)) && r1.rack > 0.01, r1);
+await page.tap('#play');
+await page.waitForFunction(() => window.viewer.play.settled, null, { timeout: 60000, polling: 200 });
+ok('Stop brings the wheels straight again', Math.abs((await run()).rack) < 1e-6);
+s = await state();
+ok('and the car is closed or apart as before', s.focus === 'car' && s.open > 0.97, s);
 
 // ---- light and about panels
 await page.tap('#light');
@@ -178,14 +221,14 @@ ok('a shortcut jumps to a part', s.focus !== 'car', s);
 // ---- the deepest groups: wheel, caliper, parking brake drive
 await goTo('wheel_rl');
 s = await state();
-ok('the rear wheel opens and can spin', s.focus === 'wheel_rl' && s.spin, s);
+ok('the rear wheel opens and can play', s.focus === 'wheel_rl' && s.play, s);
 await tapOn('caliper_rl');
 s = await state();
-ok('its caliper opens; nothing in it turns, so no spin', s.focus === 'caliper_rl' && !s.spin, s);
+ok('its caliper opens; nothing in it turns, so no Play', s.focus === 'caliper_rl' && !s.play, s);
 await rest();
 await tapOn('epb_rl');
 s = await state();
-ok('the parking brake drive opens and can spin', s.focus === 'epb_rl' && s.spin, s);
+ok('the parking brake drive opens and can play', s.focus === 'epb_rl' && s.play, s);
 await rest();
 const gears = () =>
   page.evaluate(() => {
@@ -194,11 +237,11 @@ const gears = () =>
     return { sun: at('epb_sun_rl'), planet: at('epb_pl1_rl'), ring: at('epb_rin_rl') };
   });
 const g0 = await gears();
-await page.tap('#spin');
+await page.tap('#play');
 await wait(3000);
 const g1 = await gears();
 ok('the sun gear turns, a planet is carried round, the ring stands still', g0.sun[2] !== g1.sun[2] && g0.planet[0] !== g1.planet[0] && g0.ring.join() === g1.ring.join(), [g0, g1]);
-await page.tap('#spin');
+await page.tap('#play');
 await shortcut('Ring gear');
 s = await state();
 ok('a part drawn from the usual design is marked "Typical design"', s.picked === 'epb_rin_rl' && (await page.locator('#text .tag').count()) === 1, s);
@@ -212,7 +255,7 @@ ok('and one more', (await state()).focus === 'wheel_rl');
 // ---- cooling and suspension
 await goTo('thermal');
 s = await state();
-ok('cooling offers no spin, because nothing visible turns there', s.focus === 'thermal' && !s.spin, s);
+ok('cooling opens', s.focus === 'thermal', s);
 await shortcut('Supermanifold');
 await rest();
 await shortcut('Octovalve');

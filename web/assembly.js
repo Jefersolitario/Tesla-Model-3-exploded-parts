@@ -1,6 +1,6 @@
 // The part tree: which part belongs to what, how far each level is pulled apart,
 // and where everything sits right now.
-const ONE = [1, 1, 1];
+const ONE = [1, 1, 1], ZERO = [0, 0, 0], REST = [0, 0, 0, 1, 0, 0, 0];
 const ease = (t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (6 * t - 15) + 10);
 
 export class Assembly {
@@ -15,7 +15,7 @@ export class Assembly {
     this.hi = new Float32Array(this.n.length);
     this.off = new Float32Array(this.n.length * 3); this.lift = new Float32Array(3);
     this.under = this.n.map((_, i) => { const r = []; const go = (k) => { if (this.leafOf.has(k)) r.push(this.leafOf.get(k)); this.kids[k].forEach(go); }; go(i); return r; });
-    this.spin = new Map();                                   // node -> {axis point, rate}
+    this.motion = null; this.cut = null;                    // poses of the moving parts (motion.js), and parts to cut open
   }
   path(i) { const r = []; while (i >= 0) { r.unshift(i); i = this.n[i].p; } return r; }
   isGroup(i) { return this.kids[i].length > 0; }
@@ -37,11 +37,11 @@ export class Assembly {
     const eff = this.eff || (this.eff = new Float32Array(n.length)), eh = this.eh || (this.eh = new Float32Array(n.length));
     for (let i = 0; i < n.length; i++) { const p = n[i].p, h = this.force?.has(i) ? 0 : n[i].x, op = p >= 0 ? open[p] : 1;   // x: hidden while its group is closed
       eff[i] = this.fade[i] * (p >= 0 ? eff[p] : 1) * (h ? (h === 1 ? (op > .004 ? 1 : 0) : Math.min(1, Math.max(0, (op - .15) * 3))) : 1); eh[i] = Math.max(this.hi[i], p >= 0 ? eh[p] : 0); }
+    const mo = this.motion;
     e.leaves.forEach((L, k) => {
-      const i = L.node, s = this.spinOf && this.spinOf[k]; let q, v, ax = 0, az = 0;
-      if (s) { const on = !(s.only >= 0) || this.force?.has(s.only), h = on ? this.theta * s.r / 2 : 0; q = [0, Math.sin(h), 0, Math.cos(h)]; v = [s.x, 0, s.z];      // turns about its own shaft
-        if (s.or) { const g = on ? this.theta * s.or : 0, dx = s.x - s.ox, dz = s.z - s.oz, c = Math.cos(g), t = Math.sin(g); ax = c * dx + t * dz - dx; az = c * dz - t * dx - dz; } }     // and its shaft is carried round another one
-      e.setPart(k, off[i * 3] + ax, off[i * 3 + 1], off[i * 3 + 2] + az, eff[i], eh[i], q, v);
+      const i = L.node, T = mo ? mo.pose[k] : REST, B = mo && mo.bend.get(k); let x = off[i * 3], y = off[i * 3 + 1], z = off[i * 3 + 2];
+      if (B) e.bend(k, B[0], [B[0][4] + x, B[0][5] + y, B[0][6] + z], B[1], B[2]);      // held at both ends
+      e.setPart(k, x + T[4], y + T[5], z + T[6], eff[i], eh[i] + (B ? 2 : 0) + (this.cut?.has(k) ? 4 : 0), T, ZERO);
     });
     e.commit();
   }

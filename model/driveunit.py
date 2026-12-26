@@ -1,6 +1,7 @@
 """Drive units: motor, gears, differential, inverter. Axis of rotation is y."""
 
 import numpy as np, functools
+import motor_geom as MG
 from geom import *
 from tree import Node, refine
 from shapely.geometry import Polygon, LineString, Point, box as sbox, MultiPolygon
@@ -93,15 +94,15 @@ def spline_teeth(r, l, n, y0, m='steel'):
 
 
 # ================================================================ stator
-NS = 54
-RS = (0.0762, 0.1125)
+NS = MG.NS
+RS = (MG.RSI, MG.RSO)
 
 
 def stator_core(L):
     ring = Point(0, 0).buffer(RS[1], 54).difference(Point(0, 0).buffer(RS[0], 54))
     cut = []
+    s = Polygon(MG.slot())
     for i in range(NS):
-        s = sbox(0.0778, -0.00265, 0.0992, 0.00265).buffer(-0.0008).buffer(0.0008, quad_segs=2).union(sbox(0.0750, -0.0006, 0.0785, 0.0006))
         cut.append(affinity.rotate(s, 360 * i / NS, origin=(0, 0)))
     for i in range(6):
         cut.append(affinity.rotate(Point(RS[1] + 0.0004, 0).buffer(0.0038, 6), 60 * i + 15, origin=(0, 0)))
@@ -116,8 +117,8 @@ def stator_core(L):
 
 def windings(L, lead=0.034):
     """four-layer hairpin winding: bars in the slots, woven crowns one side, twisted welded ends the other"""
-    rad = [0.0805, 0.0855, 0.0905, 0.0955]
-    w, h = 0.0041, 0.0040
+    rad = list(MG.BAR_R)
+    w, h = MG.BAR_W, MG.BAR_H
     pitch = 9
     dth = 2 * np.pi / NS
     H = L / 2
@@ -232,7 +233,8 @@ def terminals(L, r=0.098):
 
 def liners(L):
     o = M()
-    u = Polygon([(0.0779, -0.0026), (0.0991, -0.0026), (0.0991, 0.0026), (0.0779, 0.0026)])
+    a, b, w = MG.SLOT_IN + 0.0002, MG.SLOT_OUT - 0.0001, MG.SLOT_W / 2 - 0.00005
+    u = Polygon([(a, -w), (b - 0.0012, -w), (b, -w + 0.0014), (b, w - 0.0014), (b - 0.0012, w), (a, w)])
     s = u.difference(u.buffer(-0.0003))
     e = exty(s, -L / 2 - 0.004, L / 2 + 0.004, 0, 'insulation', 30)
     for i in range(NS):
@@ -241,28 +243,19 @@ def liners(L):
 
 
 # ================================================================ rotors
-def rotor_pm(L, r=0.0748):
+def rotor_pm(L, r=MG.RRO):
+    """six poles, each with one V of magnets and pockets of air at their ends"""
     hole = []
     mags = []
+    m = Polygon(MG.magnet())
+    air = [Polygon(q).buffer(0.00005) for q in MG.pockets()]
     for k in range(6):
         for s in (1, -1):
-            for rr, ang, ln, th, off in ((0.0585, 24, 0.0205, 0.0052, 0.0128), (0.0672, 14, 0.0120, 0.0036, 0.0110)):
-                q = affinity.translate(affinity.rotate(sbox(-th / 2, -ln / 2, th / 2, ln / 2), -s * ang, origin=(0, 0)), rr, s * off)
-                g = affinity.translate(
-                    affinity.rotate(
-                        sbox(-th / 2 - 0.0003, -ln / 2 - 0.0026, th / 2 + 0.0003, ln / 2 + 0.0026)
-                        .buffer(-0.0010)
-                        .buffer(0.0010, quad_segs=2),
-                        -s * ang,
-                        origin=(0, 0),
-                    ),
-                    rr,
-                    s * off,
-                )
-                hole.append(affinity.rotate(g, 60 * k, origin=(0, 0)))
-                mags.append(affinity.rotate(q, 60 * k, origin=(0, 0)))
-        hole.append(affinity.rotate(Point(0.0400, 0).buffer(0.0062, 6), 60 * k + 30, origin=(0, 0)))
-    core = Point(0, 0).buffer(r, 40).difference(Point(0, 0).buffer(0.0280, 24)).difference(unary_union(hole))
+            place = lambda g: affinity.rotate(affinity.scale(g, 1, s, origin=(0, 0)), 60 * k, origin=(0, 0))
+            hole.append(place(unary_union([m.buffer(0.00012, join_style=2), *air])))
+            mags.append(place(m))
+        hole.append(affinity.rotate(Point(MG.HOLE_R, 0).buffer(MG.HOLE, 7), 60 * k, origin=(0, 0)))
+    core = Point(0, 0).buffer(r, 45).difference(Point(0, 0).buffer(MG.RRI, 24)).difference(unary_union(hole))
     t, b, s = extrude(core, L, 0.0004, 'lamination', -L / 2, 24, 1, split=True)
     core = (t + b + refine(s, L / 4)).xf(XZ)
     mg = M()
@@ -276,14 +269,14 @@ def rotor_pm(L, r=0.0748):
         d = (
             Point(0, 0)
             .buffer(r - 0.003, 32)
-            .difference(Point(0, 0).buffer(0.0280, 24))
-            .difference(unary_union([affinity.rotate(Point(0.0520, 0).buffer(0.0050, 6), 60 * k, origin=(0, 0)) for k in range(6)]))
+            .difference(Point(0, 0).buffer(MG.RRI, 24))
+            .difference(unary_union([affinity.rotate(Point(MG.HOLE_R, 0).buffer(MG.HOLE, 7), 60 * k, origin=(0, 0)) for k in range(6)]))
         )
         ep = ep + exty(d, y - 0.003, y + 0.003, 0.0010, 'mach_al', 30, 1)
     return core, mg, ep
 
 
-def rotor_im(L, r=0.0748, n=44):
+def rotor_im(L, r=MG.RRO, n=44):
     """induction rotor: laminations with a cast copper cage"""
     slots = unary_union(
         [
@@ -294,9 +287,9 @@ def rotor_im(L, r=0.0748, n=44):
     core = (
         Point(0, 0)
         .buffer(r, 44)
-        .difference(Point(0, 0).buffer(0.0280, 24))
+        .difference(Point(0, 0).buffer(MG.RRI, 24))
         .difference(slots)
-        .difference(unary_union([affinity.rotate(Point(0.0400, 0).buffer(0.0062, 6), 60 * k, origin=(0, 0)) for k in range(6)]))
+        .difference(unary_union([affinity.rotate(Point(0.0455, 0).buffer(0.0046, 7), 60 * k, origin=(0, 0)) for k in range(6)]))
     )
     t, b, s = extrude(core, L, 0.0004, 'lamination', -L / 2, 24, 1, split=True)
     core = (t + b + refine(s, L / 3)).xf(XZ)
@@ -324,10 +317,10 @@ def rotor_shaft(L, y_pin, spl=True):
         (-H - 0.026, 0.0200),
         (-H - 0.026, 0.0270),
         (-H - 0.010, 0.0270),
-        (-H - 0.010, 0.0310),
-        (-H - 0.007, 0.0310),
-        (-H - 0.007, 0.0280),
-        (H + 0.010, 0.0280),
+        (-H - 0.010, 0.0375),
+        (-H - 0.0072, 0.0375),
+        (-H - 0.0072, MG.RRI),
+        (H + 0.010, MG.RRI),
         (H + 0.012, 0.0262),
         (H + 0.024, 0.0262),
         (H + 0.024, 0.0225),
