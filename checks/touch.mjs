@@ -155,6 +155,28 @@ s = await state();
 ok('the path at the top leads back to the whole car', s.focus === 'car', s);
 await rest();
 
+// ---- play: the differential
+await goTo('dur_dif');
+await page.tap('#play');
+await wait(1500);
+const sides = () =>
+  page.evaluate(() => {
+    const p = window.viewer.play, n = [...document.querySelectorAll('#reads dd')].map((d) => +d.firstChild.textContent.replace(/[^\d.]/g, ''));
+    return { view: p.view, left: n[0], right: n[1], ring: n[2], spiders: n[3], legend: document.getElementById('key').innerText, pins: [...document.querySelectorAll('#pins span')].filter((b) => !b.hidden).map((b) => b.textContent) };
+  });
+await page.locator('#knobs input').nth(0).fill('385');
+await wait(4000);
+let d0 = await sides();
+ok('steering right: the left side gear turns faster, the ring gear at the mean, and the spider gears roll', d0.view === 'bend' && d0.left > d0.ring + 5 && d0.ring > d0.right + 5 && Math.abs(d0.left + d0.right - 2 * d0.ring) <= 2 && d0.spiders > 5 && d0.pins.includes('Ring gear') && d0.legend.includes('faster'), d0);
+await page.locator('#views button', { hasText: 'One wheel slips' }).tap();
+await wait(3000);
+d0 = await sides();
+ok('one wheel on ice: it turns twice as fast as the ring gear, the other stands still', d0.view === 'slip' && d0.right === 0 && Math.abs(d0.left - 2 * d0.ring) <= 2 && d0.ring > 100, d0);
+await page.tap('#play');
+await wait(600);
+await goTo('car');
+await rest();
+
 // ---- play: the whole car drives
 await page.tap('#play');
 await page.waitForFunction(() => window.viewer.play.drive.v > 1, null, { timeout: 120000, polling: 200 });

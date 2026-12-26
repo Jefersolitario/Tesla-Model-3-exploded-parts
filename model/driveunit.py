@@ -342,9 +342,7 @@ def rotor_shaft(L, y_pin, spl=True):
 
 # ================================================================ gears and differential
 Z1, Z2, Z3, Z4 = 31, 81, 24, 83  # tooth counts of the real gear set: 81/31 x 83/24 = 9.036
-M1, M2 = 0.0015 * 101 / 112 / np.cos(np.radians(22)), 0.0023 * 99 / 107 / np.cos(
-    np.radians(18)
-)  # modules chosen so the shaft spacing stays the same
+M1, M2 = 0.0015 * 101 / 112 / np.cos(np.radians(22)), 0.0023 * 99 / 107 / np.cos(np.radians(18))  # modules chosen so the shaft spacing stays the same
 R1, R2, R3_, R4 = Z1 * M1 / 2, Z2 * M1 / 2, Z3 * M2 / 2, Z4 * M2 / 2
 A1, A2 = R1 + R2, R3_ + R4
 
@@ -380,9 +378,7 @@ def idler(y1, y2):
 
 
 def ring_gear(y):
-    g = helical_gear(Z4, M2, 0.034, 18, mat='steel', steps=4, web=(0.0560, R4 - 0.0110, 0.0130), bore=0.0480, axis='y', hand=1).at(
-        (0, y, 0)
-    )
+    g = helical_gear(Z4, M2, 0.034, 18, mat='steel', steps=4, web=(0.0560, R4 - 0.0110, 0.0130), bore=0.0480, axis='y', hand=1).at((0, y, 0))
     for q in circ(0.0640, 10):
         g = g + bolt(0.009, 'steel_dark').xf(np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)).move(q[0], y + 0.0065, q[1])
     return g
@@ -422,15 +418,21 @@ def bevel(z, m, delta, face, bore, hub):
     return o
 
 
+ZS, ZP = 16, 10  # teeth of the side gears and the spider gears
+
+
 def differential(y):
-    """returns (case, side gears, spider pinions, cross pin) centred on the output axis at y"""
+    """returns (case, two side gears, two spider gears, cross pin) centred on the output axis at y"""
     mb = 0.0036
-    sg = bevel(16, mb, 58, 0.0135, 0.0145, 0.012)  # side gears face each other along y
-    a = sg.xf(np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)).move(0, y + 0.0205, 0)
-    b = sg.xf(np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)).move(0, y - 0.0205, 0)
-    pn = bevel(10, mb, 32, 0.0135, 0.0078, 0.006)
-    p1 = pn.xf(basis((0, 0, -1))).move(0, y, 0.0310)
-    p2 = pn.xf(basis((0, 0, 1))).move(0, y, -0.0310)
+    ds = np.degrees(np.arctan2(ZS, ZP))
+    cone = ZS * mb / 2 / np.sin(np.radians(ds))  # all four pitch cones meet in one point, the centre: only then do the teeth run together
+    ys, zp = cone * np.cos(np.radians(ds)), cone * np.sin(np.radians(ds))
+    sg = bevel(ZS, mb, ds, 0.0135, 0.0145, 0.012)  # side gears face each other along y
+    a = sg.xf(np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)).move(0, y + ys, 0)
+    b = sg.xf(np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)).move(0, y - ys, 0)
+    pn = bevel(ZP, mb, 90 - ds, 0.0135, 0.0078, 0.006)
+    p1 = pn.xf(np.diag([1.0, -1, -1])).move(0, y, zp)  # turned so that its gaps face the side gears' teeth
+    p2 = pn.move(0, y, -zp)
     pin = cyl(0.0078, 0.0920, 20, 0.0010, 'steel', 'z', (0, y, 0))
     s = (
         sd_ell((0, y, 0), (0.0500, 0.0470, 0.0500))
@@ -447,10 +449,56 @@ def differential(y):
     case = s.mesh(0.0028, 'cast_al', target=9000)
     case = case.mat('bracket')
     brg = ball_bearing(0.0302, 0.0480, 0.014, 13, (0, y - 0.054, 0)) + ball_bearing(0.0302, 0.0480, 0.014, 13, (0, y + 0.054, 0))
-    return case, a + b, p1 + p2, pin, brg
+    return case, (a, b), (p1, p2), pin
+
+
+def far_shaft(y, y1):
+    """from the side gear on the motor's side, through the motor housing, to the half shaft on that side. y: middle of the differential, y1: end"""
+    s = lathe(
+        [
+            (y1 + 0.0240, 0),
+            (y1 + 0.0225, 0.0148),
+            (y1 + 0.0010, 0.0148),
+            (y1, 0.0158),
+            (y1, 0.0195),
+            (y1 + 0.0010, 0.0205),
+            (y1 + 0.0295, 0.0205),
+            (y1 + 0.0310, 0.0195),
+            (y1 + 0.0380, 0.0150),
+            (y - 0.0325, 0.0150),
+            (y - 0.0305, 0.0132),
+            (y - 0.0120, 0.0132),
+            (y - 0.0113, 0.0125),
+            (y - 0.0113, 0),
+        ],
+        40,
+        'steel',
+        'y',
+        30,
+    )
+    for i in range(26):
+        t = 2 * np.pi * i / 26
+        s = s + rbox(0.0014, 0.0170, 0.0014, 0.0002, 'steel', (0, y - 0.0213, 0.0134), nb=1, n=1).rot('y', np.degrees(t))
+    return s
 
 
 # ================================================================ housings
+def shaft_seal(y, way, r, c):
+    """rubber lip seal around a 30 mm shaft; `way` points into the housing"""
+    q = [
+        (0.0005, 0.0162),
+        (0.0005, r),
+        (0.0070, r),
+        (0.0070, r - 0.0022),
+        (0.0032, r - 0.0022),
+        (0.0032, 0.0180),
+        (0.0068, 0.0156),
+        (0.0056, 0.0151),
+        (0.0005, 0.0162),
+    ]
+    return lathe([(y + way * a, b) for a, b in (q if way > 0 else q[::-1])], 40, 'rubber', 'y', 34, c=c)
+
+
 def housings(Mx, Mz, Ix, Iz, Ox, Oz, L, yb, yc, ye, inv_top):
     """motor housing with gearbox half, gearbox cover, motor end cover. yb: gearbox joint plane, yc: outer face, ye: motor end plane"""
     Ro = 0.1290
@@ -476,8 +524,9 @@ def housings(Mx, Mz, Ix, Iz, Ox, Oz, L, yb, yc, ye, inv_top):
         d = np.array([np.cos(a), 0, np.sin(a)])
         p = np.array([Mx, 0, Mz]) + d * (Ro + 0.001)
         s = s.union(sd_cap(p + [0, ye + 0.012, 0], p + [0, yb - 0.020, 0], 0.0055), 0.006)
-    # passage for the right-hand output shaft
-    s = s.union(sd_cyl((Ox, ye + 0.030, Oz), (Ox, yb - 0.02, Oz), 0.0330, 0.004), 0.016)
+    # passage for the output shaft on the motor's side
+    yo = min(ye + 0.030, -0.140)
+    s = s.union(sd_cyl((Ox, yo, Oz), (Ox, yb - 0.02, Oz), 0.0330, 0.004), 0.016)
     # inverter pad and mounts
     tz = inv_top - 0.004
     for x, y in ((Mx - 0.092, ye + 0.040), (Mx + 0.092, ye + 0.040), (Mx - 0.092, yb - 0.045), (Mx + 0.092, yb - 0.045)):
@@ -496,6 +545,12 @@ def housings(Mx, Mz, Ix, Iz, Ox, Oz, L, yb, yc, ye, inv_top):
     s = s.cut(sd_cyl((Mx, ye - 0.02, Mz), (Mx, yb + 0.02, Mz), 0.0300, 0.001), 0.002).cut(
         sd_cyl((Ox, ye, Oz), (Ox, yb + 0.02, Oz), 0.0220, 0.001), 0.002
     )
+    s = s.union(
+        sd_cyl((Ox, yb - 0.0290, Oz), (Ox, yb - 0.0110, Oz), 0.0545, 0.002)
+        .cut(sd_cyl((Ox, yb - 0.0245, Oz), (Ox, yb, Oz), 0.0478, 0.001), 0.001)
+        .cut(sd_cyl((Ox, yb - 0.05, Oz), (Ox, yb, Oz), 0.0340, 0.001), 0.001),
+        0.003,
+    )  # seat of the bearing
     for a, b in mts:
         a = np.array(a)
         s = s.cut(sd_cyl(a - [0, 0.05, 0], a + [0, 0.05, 0], 0.0150, 0.001), 0.002)
@@ -503,13 +558,15 @@ def housings(Mx, Mz, Ix, Iz, Ox, Oz, L, yb, yc, ye, inv_top):
     main = face_mat(face_mat(main, 'y', yb), 'y', ye)
     for a, b in mts:
         main = main + bushing(a, (0, 1, 0), 0.0150, 0.052, rin=0.0055)
+    main = main + shaft_seal(yo, 1, 0.0221, (Ox, 0, Oz))
     # ---- gearbox cover
     dy = yc - yb
     c = boxes(yb, yc - 0.012, 0.0075).union(boxes(yb, yb + 0.009, 0.0190, rd=0.002), 0.004)
     c = (
         c.union(sd_cyl((Mx, yb + 0.02, Mz), (Mx, yc - 0.004, Mz), 0.034, 0.005), 0.012)
         .union(sd_cyl((Ix, yb + 0.02, Iz), (Ix, yc + 0.002, Iz), 0.037, 0.005), 0.012)
-        .union(sd_cyl((Ox, yb + 0.02, Oz), (Ox, yc + 0.010, Oz), 0.054, 0.006), 0.014)
+        .union(sd_cyl((Ox, yb + 0.02, Oz), (Ox, yc + 0.0185, Oz), 0.056, 0.006), 0.014)
+        .union(sd_cyl((Ox, yb + 0.02, Oz), (Ox, yc + 0.030, Oz), 0.033, 0.003), 0.008)
     )
 
     def ribs(p, q, r=0.0045):
@@ -522,22 +579,15 @@ def housings(Mx, Mz, Ix, Iz, Ox, Oz, L, yb, yc, ye, inv_top):
         a = 2 * np.pi * k / 5 + 0.5
         c = c.union(ribs((Ix + 0.035 * np.cos(a), Iz + 0.035 * np.sin(a)), (Ix + 0.074 * np.cos(a), Iz + 0.074 * np.sin(a))), 0.006)
         c = c.union(ribs((Mx + 0.03 * np.cos(a), Mz + 0.03 * np.sin(a)), (Mx + 0.060 * np.cos(a), Mz + 0.060 * np.sin(a))), 0.006)
-    c = c.cut(boxes(yb - 0.02, yc - 0.019, -0.0010, 0.024, 0.008), 0.003).cut(
-        sd_cyl((Ox, yb, Oz), (Ox, yc + 0.05, Oz), 0.0350, 0.001), 0.002
+    c = c.cut(boxes(yb - 0.02, yc - 0.019, -0.0010, 0.024, 0.008), 0.003).cut(sd_cyl((Ox, yb, Oz), (Ox, yc + 0.0105, Oz), 0.0478, 0.001), 0.001)
+    c = c.cut(sd_cyl((Ox, yb, Oz), (Ox, yc + 0.05, Oz), 0.0200, 0.001), 0.001).cut(
+        sd_cyl((Ox, yc + 0.0225, Oz), (Ox, yc + 0.05, Oz), 0.0240, 0.0005), 0.001
     )
-    c = c.cut(sd_cyl((Ox, yc + 0.002, Oz), (Ox, yc + 0.05, Oz), 0.0440, 0.001), 0.001)
     cov = face_mat(c.mesh(0.0031, 'cast_al', target=26000), 'y', yb)
     # seal and drain plug
     cov = (
         cov
-        + lathe(
-            [(yc + 0.002, 0.0300), (yc + 0.002, 0.0440), (yc + 0.008, 0.0440), (yc + 0.008, 0.0340), (yc + 0.004, 0.0300)],
-            40,
-            'rubber',
-            'y',
-            34,
-            c=(Ox, 0, Oz),
-        )
+        + shaft_seal(yc + 0.0300, -1, 0.0241, (Ox, 0, Oz))
         + ext_axis(extrude(hexagon(0.017), 0.008, 0.001, 'steel_dark', 0), 'y').at((Ox - 0.02, yc - 0.010, Oz - 0.088))
     )
     # flange bolts follow the joint outline
@@ -612,9 +662,7 @@ def inverter(cx, cy, z0, W=0.300, D=0.235, H=0.072):
     lv = rbox(0.044, 0.022, 0.024, 0.003, 'plastic_black', (0.010, -D / 2 - 0.012, z0 + 0.040))
     housing = hs + hv + lv
     # power stage: 24 SiC packages on the cold floor, in 6 switches of 4
-    pk = rbox(0.0145, 0.0190, 0.0034, 0.0008, 'chip', (0, 0, 0.0022), nb=1) + rbox(
-        0.0120, 0.0060, 0.0022, 0.0004, 'steel', (0, 0.0115, 0.0014), nb=1
-    )
+    pk = rbox(0.0145, 0.0190, 0.0034, 0.0008, 'chip', (0, 0, 0.0022), nb=1) + rbox(0.0120, 0.0060, 0.0022, 0.0004, 'steel', (0, 0.0115, 0.0014), nb=1)
     for k in range(5):
         pk = pk + rbox(0.0011, 0.0070, 0.0008, 0.0002, 'gold', (-0.0050 + 0.0025 * k, -0.0125, 0.0026), nb=1)
     pw = extrude(rrect(W - 0.040, 0.074, 0.006, 3), 0.0050, 0.0008, 'mach_al', z0 + 0.0125, nb=1).move(0, -0.062, 0)
@@ -650,16 +698,12 @@ def inverter(cx, cy, z0, W=0.300, D=0.235, H=0.072):
         crease=30,
     )
     for i, x in enumerate((-0.080, 0, 0.080)):
-        P = fillet_path(
-            [(x, -0.088, z0 + 0.0290), (x, -0.030, z0 + 0.0290 + 0.002), (x, -0.012, z0 + 0.0225), (x, -0.012, z0 + 0.0060)], 0.006, 3
-        )
+        P = fillet_path([(x, -0.088, z0 + 0.0290), (x, -0.030, z0 + 0.0290 + 0.002), (x, -0.012, z0 + 0.0225), (x, -0.012, z0 + 0.0060)], 0.006, 3)
         bb = bb + sweep(P, rrect(0.0026, 0.020, 0.0006, 1), 'copper', fixed_up=(0, 0.7, 0.7), crease=30)
         bb = (
             bb
             + extrude(hexagon(0.012), 0.005, 0.0006, 'steel', z0 + 0.0330, nb=1).move(x, -0.086, 0)
-            + lathe(
-                [(-0.008, 0.0062), (-0.008, 0.0105), (0.008, 0.0105), (0.008, 0.0062)], 24, 'mirror', 'z', 34, c=(x, -0.012, z0 + 0.0140)
-            )
+            + lathe([(-0.008, 0.0062), (-0.008, 0.0105), (0.008, 0.0105), (0.008, 0.0062)], 24, 'mirror', 'z', 34, c=(x, -0.012, z0 + 0.0140))
         )
     # control board
     pcb = pcb_board(0.268, 0.200, 0.0018, seed=3).move(0, 0, z0 + 0.0585)
@@ -876,11 +920,9 @@ def drive_unit(tag, O, side, label, stack=0.134, pm=True, ym=-0.075, up=-0.022, 
     od = lambda m: m.at((Ox, 0, Oz))
     px = Mx + fore * 0.150
     if first:
-        case, sg, pn, pin, dbr = differential(y2 - 0.010)
+        case, sg, pn, pin = differential(y2 - 0.010)
         pump, filt, hx = oil_parts(0, 0, 0)
-        flat = lambda m: (setattr(m, 'V', np.c_[m.V[:, :2], inv_z + (m.V[:, 2] - inv_z) * 0.873]), m)[
-            1
-        ]  # a little lower, to clear the trunk floor
+        flat = lambda m: (setattr(m, 'V', np.c_[m.V[:, :2], inv_z + (m.V[:, 2] - inv_z) * 0.873]), m)[1]  # a little lower, to clear the trunk floor
 
         # line the teeth up: on each pair, a tooth of one gear sits in a gap of the other
         def phase(m, c, Z, y, r):
@@ -912,18 +954,17 @@ def drive_unit(tag, O, side, label, stack=0.134, pm=True, ym=-0.075, up=-0.022, 
             inv={k: flat(v) for k, v in inverter(Mx - fore * 0.034, -0.055, inv_z).items()},
             ring=g_r,
             case=od(case),
-            sg=od(sg),
-            pn=od(pn + pin),
+            sg=[od(m) for m in sg],
+            sp=[od(m) for m in pn],
+            xpin=od(pin),
+            far=od(far_shaft(y2 - 0.010, -0.1225)),
             dbr=DD.bearing_nodes('dur_db', [(0.0302, 0.0480, 0.014, 13, (Ox, y2 - 0.010 + s * 0.054, Oz)) for s in (-1, 1)], 0.022),
             idl=DD.bearing_nodes(
                 'dur_ib', [(0.0155, 0.0310, 0.013, 8, (Ix, y1 - 0.027, Iz)), (0.0170, 0.0330, 0.013, 8, (Ix, y2 + 0.031, Iz))], 0.022
             ),
             big=_part(g_i, slice(0, idler.nt)),
             pin=_part(g_i, slice(idler.nt, None)),
-            pump=[
-                Node('dur_op_' + s, l, m.at((Mx + fore * 0.115, 0.085, Mz - 0.050)), off=o, info=i, hid=h)
-                for s, l, m, o, i, h in DD.oil_pump()
-            ],
+            pump=[Node('dur_op_' + s, l, m.at((Mx + fore * 0.115, 0.085, Mz - 0.050)), off=o, info=i, hid=h) for s, l, m, o, i, h in DD.oil_pump()],
             filt=filt.at((px + fore * 0.010, -0.182, Mz - 0.045)),
             hx=hx.rot('y', fore * 90).at((Mx + fore * 0.1400, -0.010, Mz + 0.040)),
         )
@@ -994,8 +1035,15 @@ def drive_unit(tag, O, side, label, stack=0.134, pm=True, ym=-0.075, up=-0.022, 
                 ch=[
                     Node(p + '_ring', 'Ring gear', q['ring'], off=(0, 0.13, 0), info='ring_gear'),
                     Node(p + '_case', 'Differential case', q['case'], off=(0, 0, 0), info='diff_case'),
-                    Node(p + '_side', 'Side gears', q['sg'], off=(0.15, 0.0, 0), info='side_gears'),
-                    Node(p + '_pin', 'Spider gears and pin', q['pn'], off=(-0.15, 0, 0), info='spider'),
+                    *[
+                        Node(p + '_sg' + k, side + ' side gear', m, off=(0.17, o, 0), info='side_gear')
+                        for k, side, m, o in zip('lr' if pm else 'rl', ('Left', 'Right') if pm else ('Right', 'Left'), q['sg'], (0.045, -0.045))
+                    ],
+                    *[
+                        Node(p + '_sp%d' % (i + 1), 'Spider gear %d' % (i + 1), m, off=(0, 0, o), info='spider')
+                        for i, (m, o) in enumerate(zip(q['sp'], (0.10, -0.10)))
+                    ],
+                    Node(p + '_xpin', 'Spider gear pin', q['xpin'], off=(0, 0, 0.185), info='spider_pin'),
                     Node(
                         p + '_dbr',
                         'Differential bearings',
@@ -1003,6 +1051,7 @@ def drive_unit(tag, O, side, label, stack=0.134, pm=True, ym=-0.075, up=-0.022, 
                         info='bearings',
                         ch=[_twin(n, 'dur_', p + '_') for n in q['dbr'][0]],
                     ),
+                    Node(p + '_far', 'Long output shaft', q['far'], off=(0, -0.24, 0), info='far_shaft'),
                 ],
             ),
             Node(p + '_cov', 'Gearbox cover', cov, off=(0, 1.0, 0), info='gear_cover'),

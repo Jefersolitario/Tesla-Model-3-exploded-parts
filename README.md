@@ -3,7 +3,7 @@ Watch Tesla Model 3 explodes click and see componentes piece by piece
 
 ![The car pulled apart, with labels on its main groups](docs/apart.jpg)
 
-A 3D study model of a dual-motor Model 3 that runs in the browser, phones included. Slide to pull the car apart, then tap any section to open it further: the rear motor, its rotor, one bearing, the balls inside it. There are 685 parts in 117 groups, up to four levels deep. Tap the small i beside any name to read what that part does.
+A 3D study model of a dual-motor Model 3 that runs in the browser, phones included. Slide to pull the car apart, then tap any section to open it further: the rear motor, its rotor, one bearing, the balls inside it. There are 693 parts in 117 groups, up to four levels deep. Tap the small i beside any name to read what that part does.
 
 Press **Play** and the parts go back together and run:
 
@@ -11,11 +11,14 @@ Press **Play** and the parts go back together and run:
 | --- | --- |
 | The whole car | A demo drive with the body turned to glass, or take over speed and steering yourself. |
 | Rear drive unit | The motor cut open with its magnetic field, its electric field, or the gears. Set speed and torque; below zero it is a generator. |
+| Final drive and differential | How the small gears let one wheel turn faster in a bend, and what happens when one wheel stands on ice. |
 | Heat pump | Refrigerant and coolant moving through the pipes, colored by temperature, with the pressure and heat content of the cycle. Heat the cabin, cool it, or cool the battery. |
-| Steering rack or wheel | Steering wheel, shaft, rack, tie rods and front wheels as one linkage. |
+| Steering rack or steering wheel | Steering wheel, shaft, rack, tie rods and front wheels as one linkage. |
 | Suspension, half shaft, wheel, compressor | Links over bumps, joints that bend while they turn, the circling scroll. |
 
 ![The rear motor cut open, with its magnetic field](docs/motor-field.jpg)
+
+![The differential in a bend: the left side turns faster than the ring gear, the right side slower](docs/differential.jpg)
 
 ![The heat pump warming the cabin at minus ten degrees outside](docs/heat-pump.jpg)
 
@@ -43,6 +46,7 @@ Then open http://localhost:8000. The first visit needs internet, for three.js an
 - **Heat pump:** the refrigerant is real R1234yf (CoolProp). Which parts connect to which follows a published study and Tesla's service manual. The sizes of the compressor and the heat exchangers are estimates, so trust the trends more than the exact kilowatts. It shows steady states, no defrosting and no humidity beyond a fixed share.
 - **Driving:** weight, air drag, power and gear ratio are published figures; tire drag, gear losses, grip and the split between the motors are typical values. The car moves on flat ground without rolling or pitching.
 - **Steering and suspension:** every link keeps its length, and the wheels go where the links let them. The joint positions are drawn to fit this body. At full lock the turning circle comes out at 11.7 m, Tesla's figure.
+- **Not moving yet:** the belt inside the steering rack, and the inside of the Octovalve when you switch the heat pump from one job to another.
 - **"Typical design"** on a part means that no source confirms its layout for this car, so it is drawn the way such parts are usually built. The belt and ball nut in the steering rack are one example.
 - **Known flaw:** with the car closed, the inner body castings still overlap some suspension links, the rear springs, the rear oil cooler and the rear seat, by up to 5 cm. You can't see it from outside.
 - **Still in one piece:** seat motors and window lifts.

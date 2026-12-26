@@ -71,7 +71,12 @@ def parts():
     along = lambda p, a, s0, s1, r, m, n=24, b=0.0008: seg_cyl(p + a * s0, p + a * s1, r, n, m, b)
     L = np.linalg.norm(J2 - J1)
     inner = along(COL, DC, 0.050, 0.405 - 0.030, 0.0105, 'steel') + fork(-DC, U0, J1)
-    mid = fork(B, V0, J1) + fork(-B, W0, J2) + along(J1, B, 0.030, L * 0.60, 0.0125, 'steel_dark', 28) + along(J1, B, L * 0.55, L - 0.030, 0.0098, 'steel', 24)
+    mid = (
+        fork(B, V0, J1)
+        + fork(-B, W0, J2)
+        + along(J1, B, 0.030, L * 0.60, 0.0125, 'steel_dark', 28)
+        + along(J1, B, L * 0.55, L - 0.030, 0.0098, 'steel', 24)
+    )
     mid = mid + along(J1, B, L * 0.60 - 0.012, L * 0.60 + 0.004, 0.0150, 'plastic_black', 28)
     for k in range(6):  # flutes of the sliding half
         a = np.radians(60 * k)

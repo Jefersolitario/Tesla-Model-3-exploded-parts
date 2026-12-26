@@ -159,13 +159,34 @@ def main():
             auto.append(float(np.interp(need(kind, t), cap, RPM)))
             a = job(kind, t, auto[-1])
             good = a["qh" if kind == "heat" else "qc"] / a["w"]
-            print(f"{t:6.0f} {auto[-1]:6.0f}   {a['te']:6.1f} {a['tc']:6.1f}   {a['qc'] / 1e3:5.2f} {a['qh'] / 1e3:5.2f}   {a['w'] / 1e3:5.2f}  {good:4.1f}   air/coolant out {a['ho'] if kind == 'heat' else a['co']:.0f} C, discharge {a['t2']:.0f} C, {a['lo']:.1f} to {a['hi']:.1f} bar, full speed {cap[-1] / 1e3:.1f} kW")
+            print(
+                f"{t:6.0f} {auto[-1]:6.0f}   {a['te']:6.1f} {a['tc']:6.1f}   {a['qc'] / 1e3:5.2f} {a['qh'] / 1e3:5.2f}   {a['w'] / 1e3:5.2f}  {good:4.1f}   air/coolant out {a['ho'] if kind == 'heat' else a['co']:.0f} C, discharge {a['t2']:.0f} C, {a['lo']:.1f} to {a['hi']:.1f} bar, full speed {cap[-1] / 1e3:.1f} kW"
+            )
             assert abs(a["qh"] - a["qc"] - a["w"] * MOTOR) < 2, "energy does not balance"
-        data["jobs"][kind] = dict(out=outs.tolist(), auto=[round(x) for x in auto], rows=[[[round(q[k], 2 if k in ("lo", "hi") else 0 if k in ("qh", "qc", "w", "n") else 1) for k in KEYS] for q in r] for r in rows])
+        data["jobs"][kind] = dict(
+            out=outs.tolist(),
+            auto=[round(x) for x in auto],
+            rows=[[[round(q[k], 2 if k in ("lo", "hi") else 0 if k in ("qh", "qc", "w", "n") else 1) for k in KEYS] for q in r] for r in rows],
+        )
     T = np.r_[np.arange(-40, 90, 5.0), 90, 92, 93.5, 94.4]
-    data["dome"] = [[round(props("P", "T", t + K, "Q", 0) / 1e5, 3), round(props("H", "T", t + K, "Q", 0) / 1e3, 1), round(props("H", "T", t + K, "Q", 1) / 1e3, 1)] for t in T]
+    data["dome"] = [
+        [
+            round(props("P", "T", t + K, "Q", 0) / 1e5, 3),
+            round(props("H", "T", t + K, "Q", 0) / 1e3, 1),
+            round(props("H", "T", t + K, "Q", 1) / 1e3, 1),
+        ]
+        for t in T
+    ]
     data["paths"] = CL.flows()
-    data["place"] = dict(evap=CL.EVAP, cond=CL.COND, fan=CL.FAN, acc=CL.ACC, lcc=CL.LCC, pumps=CL.PUMPS, rad=[CL.pk((2.026, y, z)) for y, z in ((0.300, 0.535), (-0.300, 0.535), (0.300, 0.235), (-0.300, 0.235))])
+    data["place"] = dict(
+        evap=CL.EVAP,
+        cond=CL.COND,
+        fan=CL.FAN,
+        acc=CL.ACC,
+        lcc=CL.LCC,
+        pumps=CL.PUMPS,
+        rad=[CL.pk((2.026, y, z)) for y, z in ((0.300, 0.535), (-0.300, 0.535), (0.300, 0.235), (-0.300, 0.235))],
+    )
     data["motor"] = MOTOR
     data["pack"] = PACK_R
     (WEB / "heat.json").write_text(json.dumps(data, separators=(",", ":"), default=float))

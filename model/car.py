@@ -22,9 +22,7 @@ UP = (0.34, 0.74)
 LO = (0.52, 0.90)
 root = Node('car', 'Model 3', info='car')
 # ---- skin
-root.add(
-    A(E_['hood'], (0.30, 0, 0.85), (0, 0.30), (0.15, 0, 1.10), UP), A(E_['trunk'], (-0.35, 0, 0.75), (0.02, 0.32), (-0.10, 0, 1.10), UP)
-)
+root.add(A(E_['hood'], (0.30, 0, 0.85), (0, 0.30), (0.15, 0, 1.10), UP), A(E_['trunk'], (-0.35, 0, 0.75), (0.02, 0.32), (-0.10, 0, 1.10), UP))
 for k_, dx_ in (('dfl_spk', 0.12), ('dfl_beam', 0.03)):
     OLD[k_].mesh = OLD[k_].mesh.move(dx_, 0, 0)
 dn = {'beam': ('Side-impact beam', (0, 0.20, 0)), 'reg': ('Window lift', (0, -0.10, 0)), 'spk': ('Speaker', (0, -0.20, 0))}
@@ -32,19 +30,16 @@ E_['door_f'].add(*[Node('df_%s_l' % k, l, OLD['dfl_' + k].mesh, off=o, info=OLD[
 E_['door_f'].view = [20, 30, 20, 26]
 E_['door_r'].view = [20, 30, 20, 26]
 root.add(
-    *two(A(E_['door_f'], (0, 1.15, 0), (0.03, 0.34), (0, 0.15, 1.10), UP)),
-    *two(A(E_['door_r'], (0, 1.15, 0), (0.06, 0.37), (-0.10, 0.15, 1.10), UP))
+    *two(A(E_['door_f'], (0, 1.15, 0), (0.03, 0.34), (0, 0.15, 1.10), UP)), *two(A(E_['door_r'], (0, 1.15, 0), (0.06, 0.37), (-0.10, 0.15, 1.10), UP))
 )
-root.add(
-    A(E_['bump_f'], (0.80, 0, 0), (0.02, 0.32), (0.10, 0, 0.95), UP), A(E_['bump_r'], (-0.80, 0, 0), (0.02, 0.32), (-0.10, 0, 0.95), UP)
-)
+root.add(A(E_['bump_f'], (0.80, 0, 0), (0.02, 0.32), (0.10, 0, 0.95), UP), A(E_['bump_r'], (-0.80, 0, 0), (0.02, 0.32), (-0.10, 0, 0.95), UP))
 root.add(
     *two(A(E_['head'], (0.52, 0.10, 0), (0.10, 0.40), (0.10, 0, 1.10), UP)),
-    *two(A(E_['tail'], (-0.60, 0.06, 0.02), (0.08, 0.38), (-0.14, 0, 1.10), UP))
+    *two(A(E_['tail'], (-0.60, 0.06, 0.02), (0.08, 0.38), (-0.14, 0, 1.10), UP)),
 )
 root.add(
     *two(A(E_['fender'], (0.12, 0.72, 0), (0.14, 0.42), (0.12, 0.05, 1.16), UP)),
-    *two(A(E_['side'], (-0.15, 0.62, 0.02), (0.16, 0.44), (0, 0, 1.22), UP))
+    *two(A(E_['side'], (-0.15, 0.62, 0.02), (0.16, 0.44), (0, 0, 1.22), UP)),
 )
 root.add(
     A(E_['ws'], (0.22, 0, 1.00), (0.10, 0.42), (0.10, 0, 1.75), (0.36, 0.92)),
@@ -56,7 +51,7 @@ root.add(
 lf, lr = liners()
 root.add(
     *two(A(Node('lin_f_l', 'Front left arch liner', lf, info='arch_liner'), (0.10, 0.30, 0), (0.30, 0.55), (0.05, 0.10, 0.86), UP)),
-    *two(A(Node('lin_r_l', 'Rear left arch liner', lr, info='arch_liner'), (-0.10, 0.30, 0), (0.30, 0.55), (-0.05, 0.10, 0.86), UP))
+    *two(A(Node('lin_r_l', 'Rear left arch liner', lr, info='arch_liner'), (-0.10, 0.30, 0), (0.30, 0.55), (-0.05, 0.10, 0.86), UP)),
 )
 # ---- structure, cabin, luggage
 biw = structure()
@@ -259,7 +254,7 @@ r3 = r2 * -DU.Z3 / DU.Z4
 SP = []
 for t, s in (('dur', 1), ('duf', -1)):
     for k, c_, r_ in (('_rot', g['M'], 1), ('_idl', g['I'], r2), ('_dif', g['O'], r3)):
-        SP.append([t + k, round(float(c_[0]) * s, 5), round(float(c_[1]) + (0.030 if s < 0 else 0), 5), round(r_ * s, 5)])
+        SP.append([t + k, float(c_[0]) * s, float(c_[1]) + (0.030 if s < 0 else 0), r_ * s])
     sub = lambda n, c_, r_: SP.append([t + n, float(c_[0]) * s, float(c_[1]) + (0.030 if s < 0 else 0), r_ * s])
     for a_, c_, r_, k_ in (('_br', g['M'], 1, g['kb']), ('_ib', g['I'], r2, g['ki']), ('_db', g['O'], r3, g['kd'])):
         sub(a_ + 'o', c_, 0)
@@ -269,11 +264,13 @@ for t, s in (('dur', 1), ('duf', -1)):
     sub('_op_gi', g['pump'], 1.5)
     sub('_op_go', (g['pump'][0] - g['ecc'], g['pump'][1]), 1.5 * 6 / 7)
 SP += [list(a) for a in TURNS]
-SP = [[a[0]] + [v if isinstance(v, str) else round(float(v), 5) for v in a[1:]] for a in SP]
+SP = [
+    [v if isinstance(v, str) else round(float(v), 9 if i in (3, 6) else 5) for i, v in enumerate(a)] for a in SP
+]  # speeds in full: a small error would add up turn by turn
 for c in root.ch:  # nothing of these can be seen from outside while the car is closed
     if c.id in ('thermal', 'rack', 'sub_f', 'sub_r') or c.id[:5] in ('fsus_', 'rsus_', 'shaft'):
         c.hid = 1
-META = dict(spin=SP, axles=CL.axles(), ratio=round(DU.Z2 / DU.Z1 * DU.Z4 / DU.Z3, 3))
+META = dict(spin=SP, axles=CL.axles(), ratio=round(DU.Z2 / DU.Z1 * DU.Z4 / DU.Z3, 9), diff=[round(float(g['y2']) - 0.010, 5), DU.ZS / DU.ZP])
 if __name__ == '__main__':
     print('built', round(time.time() - t0, 1), 's')
     pickle.dump(root, open(CACHE / 'root.pkl', 'wb'))

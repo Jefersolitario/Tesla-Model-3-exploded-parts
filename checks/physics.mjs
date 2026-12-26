@@ -45,6 +45,26 @@ const steer = await page.evaluate(() => {
 ok('turning circle against Tesla’s 11.7 m', steer.circle - 11.7, 0.1, ' m');
 ok('unevenness left over by the three joints of the steering shaft', steer.uneven, 1.5, '°');
 
+// ---- the differential: where two teeth touch, both gears must move alike, and the ring gear turns at the mean of the two wheels
+await ready('dur_dif', 'bend');
+const diff = await page.evaluate(() => {
+  const { play: p, id, a } = window.viewer, m = p.motion, s = m.s, [y, teeth] = m.diff, X = -m.t.hub[0][0], C = [X, y, 0.318], n = [0, Math.sin(Math.atan(1 / teeth)), Math.cos(Math.atan(1 / teeth))];
+  const turn = (q, v, k = 1) => { const x = q[0] * k, y = q[1] * k, z = q[2] * k, w = q[3], c = [y * v[2] - z * v[1] + w * v[0], z * v[0] - x * v[2] + w * v[1], x * v[1] - y * v[0] + w * v[2]]; return [v[0] + 2 * (y * c[2] - z * c[1]), v[1] + 2 * (z * c[0] - x * c[2]), v[2] + 2 * (x * c[1] - y * c[0])]; };
+  const go = (T, q) => turn(T, q).map((v, k) => v + T[4 + k]), back = (T, q) => turn(T, q.map((v, k) => v - T[4 + k]), -1), pose = (name) => m.pose[a.leafOf.get(id(name))].slice();
+  const at = (l, r) => { s.turn.rl = l; s.turn.rr = r; s.rear = ((l + r) / 2) * p.drive.ratio; m.solve(); return ['dur_sgl', 'dur_sgr', 'dur_sp1', 'dur_sp2', 'dur_ring'].map(pose); };
+  let slide = 0, ring = 0;
+  for (let i = 0; i < 40; i++) {
+    const l = i * 0.7, r = i * 0.31, d = 1e-4, A = at(l, r), B = at(l + d, r - 0.4 * d);
+    for (const [g, sp, dir] of [[0, 2, [0, n[1], n[2]]], [1, 2, [0, -n[1], n[2]]], [0, 3, [0, n[1], -n[2]]], [1, 3, [0, -n[1], -n[2]]]]) {
+      const x = go(A[4], C.map((c, k) => c + dir[k] * 0.027)), u = go(B[g], back(A[g], x)), v = go(B[sp], back(A[sp], x)); slide = Math.max(slide, Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]) / (0.027 * d));
+    }
+    const q = A[4]; ring = Math.max(ring, Math.abs(Math.sin(Math.atan2(q[1], q[3]) - (l + r) / 4)));
+  }
+  s.turn.rl = s.turn.rr = s.rear = 0; m.solve(); return { slide, ring };
+});
+ok('differential: teeth sliding instead of rolling, as a share of their speed', diff.slide * 100, 0.5, ' %');
+ok('differential: ring gear against the mean of both wheels', (diff.ring * 360) / Math.PI, 0.05, '°');
+
 // ---- driving: gears, and energy over a whole demo lap
 await ready('car', 'inside');
 const lap = await page.evaluate(() => {

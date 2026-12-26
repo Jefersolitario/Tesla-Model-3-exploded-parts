@@ -197,9 +197,7 @@ def damper(tag, lo, hi, front):
             N('seat', 'Spring seat', seat, (-0.150, 0, 0.130), 'dmp_seat'),
             N('out', 'Outer tube', outer, (-0.150, 0, 0), 'dmp_outer'),
         ]
-    mt = zl(
-        [(L - 0.032, 0.008), (L - 0.032, 0.040), (L - 0.026, 0.044), (L - 0.018, 0.044), (L - 0.006, 0.028), (L - 0.006, 0)], 32, 'bracket'
-    )
+    mt = zl([(L - 0.032, 0.008), (L - 0.032, 0.040), (L - 0.026, 0.044), (L - 0.018, 0.044), (L - 0.006, 0.028), (L - 0.006, 0)], 32, 'bracket')
     dust = zloop([(0.36, 0.0262), (0.36, 0.0275), (0.365, 0.0285), (L - 0.032, 0.0285), (L - 0.032, 0.0262)], 'hose', 32)
     bump = zl(
         [
@@ -252,9 +250,7 @@ def split_link(n, arm_label, arm_info, spread=0.055):
     for i in range(nc):
         if kind[i] == 'x':
             kind[i] = 'slv' if any(np.linalg.norm(cen[i] - q) < 0.020 for q in rub) else 'ball'
-    sub = lambda k: (lambda t: (lambda r: (setattr(r, 'm', m.m), r)[1])(M(m.V, m.N, m.T[t], 0)))(
-        np.isin(c, [i for i in range(nc) if kind[i] == k])
-    )
+    sub = lambda k: (lambda t: (lambda r: (setattr(r, 'm', m.m), r)[1])(M(m.V, m.N, m.T[t], 0)))(np.isin(c, [i for i in range(nc) if kind[i] == k]))
     ax = lambda k: (lambda i: nrm(np.linalg.svd(P[c == i].reshape(-1, 3) - cen[i], full_matrices=False)[2][0]))(k)
     rb = [i for i in range(nc) if kind[i] == 'rub']
     a = np.array([1.0, 0, 0])
@@ -265,9 +261,7 @@ def split_link(n, arm_label, arm_info, spread=0.055):
     ch = [Node(pre + '_arm' + sfx, arm_label, sub('arm'), off=(0, 0, 0), info=arm_info)]
     if rub:
         ch += [
-            Node(
-                pre + '_rub' + sfx, 'Rubber bushing' + ('s' if len(rub) > 1 else ''), sub('rub'), off=tuple(a * spread), info='bush_rubber'
-            ),
+            Node(pre + '_rub' + sfx, 'Rubber bushing' + ('s' if len(rub) > 1 else ''), sub('rub'), off=tuple(a * spread), info='bush_rubber'),
             Node(pre + '_slv' + sfx, 'Steel sleeves', sub('slv'), off=tuple(a * spread * 2), info='bush_sleeve'),
         ]
     if (kind == 'ball').any():
@@ -443,9 +437,7 @@ def rack():
     for y in (-0.27, 0.15):
         hou = hou + bolt(0.010, 'steel').at((X + 0.028, y, 0.246)) + bolt(0.010, 'steel').at((X - 0.027, y, 0.246))
     # rack bar: teeth on the pinion side, ball-screw thread at the other end
-    bar = lathe(
-        [(-0.352, 0), (-0.352, 0.0120), (-0.350, 0.0130), (0.350, 0.0130), (0.352, 0.0120), (0.352, 0)], 32, 'mach_al', 'y', 34, c=(X, 0, Z)
-    )
+    bar = lathe([(-0.352, 0), (-0.352, 0.0120), (-0.350, 0.0130), (0.350, 0.0130), (0.352, 0.0120), (0.352, 0)], 32, 'mach_al', 'y', 34, c=(X, 0, Z))
     pit = 0.00675
     y0 = yp - 0.074
     t = []
@@ -511,9 +503,9 @@ def rack():
             )
         )
     belt = _pull(bp.simplify(0.00004), yb - 0.0095, yb + 0.0085, 'rubber', 0.0002, 1)
-    small = _pull(
-        Polygon(gear_outline(26, 0.00088, pts=2)).difference(Point(0, 0).buffer(0.0050, 12)), -0.0105, 0.0095, 'steel', 0.0002, 1
-    ).at((mx, yb, mz)) + ring(0.0050, 0.0135, 0.0100, 0.0114, 'steel_dark', 28, c=(mx, yb, mz))
+    small = _pull(Polygon(gear_outline(26, 0.00088, pts=2)).difference(Point(0, 0).buffer(0.0050, 12)), -0.0105, 0.0095, 'steel', 0.0002, 1).at(
+        (mx, yb, mz)
+    ) + ring(0.0050, 0.0135, 0.0100, 0.0114, 'steel_dark', 28, c=(mx, yb, mz))
     mot = lathe(
         [(yb + 0.0345, 0), (yb + 0.0345, MR - 0.004), (yb + 0.0385, MR), (-0.0540, MR), (-0.0500, MR - 0.004), (-0.0500, 0)],
         44,
@@ -524,9 +516,7 @@ def rack():
     ) + cyl(0.0050, 0.046, 16, 0.0006, 'steel', 'y', (mx, yb + 0.0130, mz))
     for i in range(20):
         q = P_(18 * i, MR + 0.0004)
-        mot = mot + rbox(0.0024, 0.120, 0.0022, 0.0006, 'cast_al', (0, 0, 0), nb=1, n=1).rot('y', -18 * i).move(
-            mx + q[0], -0.132, mz + q[2]
-        )
+        mot = mot + rbox(0.0024, 0.120, 0.0022, 0.0006, 'cast_al', (0, 0, 0), nb=1, n=1).rot('y', -18 * i).move(mx + q[0], -0.132, mz + q[2])
     ecu = (
         union(
             [
@@ -569,8 +559,7 @@ def rack():
     )
     pinion = (pin + sh).xf(B, p0)
     sens = (
-        zring(0.0156, 0.0184, 0.0740, 0.1000, 'plastic_black', 32)
-        + rbox(0.018, 0.014, 0.016, 0.002, 'plastic_black', (0, -0.0250, 0.087), nb=1)
+        zring(0.0156, 0.0184, 0.0740, 0.1000, 'plastic_black', 32) + rbox(0.018, 0.014, 0.016, 0.002, 'plastic_black', (0, -0.0250, 0.087), nb=1)
     ).xf(B, p0)
     yk = (
         lathe(
@@ -581,9 +570,7 @@ def rack():
             40,
             c=(X, yp, Z),
         )
-        + coil_spring(0.0072, 0.0012, 0.0130, 4, 6, 14, 'steel').xf(
-            np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float), (X + 0.0305, yp, Z)
-        )
+        + coil_spring(0.0072, 0.0012, 0.0130, 4, 6, 14, 'steel').xf(np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float), (X + 0.0305, yp, Z))
         + lathe(
             [(0.0440, 0), (0.0440, 0.0138), (0.0520, 0.0138), (0.0520, 0.0090), (0.0560, 0.0090), (0.0560, 0)],
             28,
@@ -598,9 +585,7 @@ def rack():
         o = [(0.330 + i * 0.011, (0.0300 - i * 0.0016) + (0.0055 if (i * 2) % 2 else 0)) for i in np.arange(0, 9, 0.5)]
         i_ = [(y, r - 0.0016) for y, r in o[::-1]]
         p = o + i_
-        return (
-            lathe(p + [p[0]], 28, 'hose', 'y', 60, c=(X, 0, Z)) if s > 0 else lathe(p + [p[0]], 28, 'hose', 'y', 60, c=(X, 0, Z)).mir('y')
-        )
+        return lathe(p + [p[0]], 28, 'hose', 'y', 60, c=(X, 0, Z)) if s > 0 else lathe(p + [p[0]], 28, 'hose', 'y', 60, c=(X, 0, Z)).mir('y')
 
     N = lambda k, l, m, o, i, h=0: Node('rk_' + k, l, m.move(-0.0125, 0, 0), off=o, info=i, hid=h)
     return Node(

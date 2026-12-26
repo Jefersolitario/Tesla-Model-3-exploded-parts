@@ -27,9 +27,7 @@ def half_shaft(tag, a, b):
     pin_ = lambda m: m.xf(basis(y), a)
     pout = lambda m: m.xf(basis(y), co - y * zc)
     h = nrm(u + y)
-    pmid = lambda m: m.xf(
-        basis(h), co - h * zc
-    )  # joint angle: cup along the drive unit, outer race along the hub, balls in the plane between
+    pmid = lambda m: m.xf(basis(h), co - h * zc)  # joint angle: cup along the drive unit, outer race along the hub, balls in the plane between
     z = lambda pr, n, m, cr=34: lathe(pr, n, m, 'z', cr)
     # inner joint: cup with three tracks, spider, rollers
     lobe = Point(0, 0).buffer(0.0205, 16)
@@ -49,13 +47,15 @@ def half_shaft(tag, a, b):
     )
     stub = z(
         [
-            (-0.045, 0),
-            (-0.045, 0.0135),
-            (-0.0440, 0.0147),
-            (-0.0380, 0.0147),
-            (-0.0378, 0.0130),
-            (-0.0352, 0.0130),
-            (-0.0350, 0.0147),
+            (-0.1327, 0),
+            (-0.1327, 0.0122),
+            (-0.1318, 0.0132),
+            (-0.1306, 0.0132),
+            (-0.1304, 0.0116),
+            (-0.1286, 0.0116),
+            (-0.1284, 0.0132),
+            (-0.1145, 0.0132),
+            (-0.1125, 0.0150),
             (0.0010, 0.0150),
         ],
         40,
@@ -64,20 +64,20 @@ def half_shaft(tag, a, b):
     for i in range(28):
         stub = stub + rbox(
             0.0012,
-            0.0016,
-            0.0220,
+            0.0014,
+            0.0130,
             0.0003,
             'steel',
-            (0.0149 * np.cos(i * 2 * np.pi / 28), 0.0149 * np.sin(i * 2 * np.pi / 28), -0.0220),
+            (0.0134 * np.cos(i * 2 * np.pi / 28), 0.0134 * np.sin(i * 2 * np.pi / 28), -0.1210),
             nb=1,
             n=1,
         ).rot('z', 0)
     clip = extrude(
-        Point(0, 0).buffer(0.0156, 16).difference(Point(0, 0).buffer(0.0134, 16)).difference(sbox(-0.004, 0, 0.004, 0.03)),
-        0.0018,
+        Point(0, 0).buffer(0.0144, 16).difference(Point(0, 0).buffer(0.0120, 16)).difference(sbox(-0.004, 0, 0.004, 0.03)),
+        0.0014,
         0.0002,
         'steel_dark',
-        -0.0374,
+        -0.1302,
         nb=1,
     )
     spi = cyl(0.0165, 0.0200, 32, 0.0010, 'steel', 'z', (0, 0, zt), rin=0.0118)
@@ -107,9 +107,7 @@ def half_shaft(tag, a, b):
         ).xf(T, d * 0.0275 + [0, 0, zt])
         for i in range(12):
             q = np.radians(30 * i)
-            rol = rol + cyl(0.0009, 0.0100, 6, 0, 'steel_dark', 'z', (0.0080 * np.cos(q), 0.0080 * np.sin(q), 0)).xf(
-                T, d * 0.0275 + [0, 0, zt]
-            )
+            rol = rol + cyl(0.0009, 0.0100, 6, 0, 'steel_dark', 'z', (0.0080 * np.cos(q), 0.0080 * np.sin(q), 0)).xf(T, d * 0.0275 + [0, 0, zt])
 
     def boot(z0, z1, r0, r1, n=6):
         st = (z1 - z0) / n
@@ -139,9 +137,10 @@ def half_shaft(tag, a, b):
         'hose',
         40,
     )
-    band = lambda zz, rad: z(
-        [(zz - 0.0035, rad), (zz - 0.0035, rad + 0.0009), (zz + 0.0035, rad + 0.0009), (zz + 0.0035, rad), (zz - 0.0035, rad)], 40, 'steel'
-    ) + rbox(0.0060, 0.0090, 0.0066, 0.0010, 'steel', (rad + 0.0024, 0, zz), nb=1)
+    band = lambda zz, rad: (
+        z([(zz - 0.0035, rad), (zz - 0.0035, rad + 0.0009), (zz + 0.0035, rad + 0.0009), (zz + 0.0035, rad), (zz - 0.0035, rad)], 40, 'steel')
+        + rbox(0.0060, 0.0090, 0.0066, 0.0010, 'steel', (rad + 0.0024, 0, zz), nb=1)
+    )
     cl1 = band(0.0540, 0.0459) + band(0.1465, 0.0171)
     cl2 = band(L - 0.0670, 0.0449) + band(L - 0.1585, 0.0171)
     bar = z(
@@ -165,9 +164,7 @@ def half_shaft(tag, a, b):
     R1 = 0.0222
     R2 = 0.0312
     inn = sd_sph((0, 0, zc), R1).inter(sd_cyl((0, 0, zc - 0.0115), (0, 0, zc + 0.0115), 0.03, 0.001), 0.001)
-    out = sd_cyl((0, 0, L - 0.0790), (0, 0, L - 0.0140), 0.0430, 0.004).union(
-        sd_cyl((0, 0, L - 0.03), (0, 0, L - 0.0030), 0.0330, 0.002), 0.006
-    )
+    out = sd_cyl((0, 0, L - 0.0790), (0, 0, L - 0.0140), 0.0430, 0.004).union(sd_cyl((0, 0, L - 0.03), (0, 0, L - 0.0030), 0.0330, 0.002), 0.006)
     out = out.cut(sd_sph((0, 0, zc), R2 + 0.0004), 0.0008).cut(sd_cyl((0, 0, L - 0.10), (0, 0, zc), R2 + 0.0002, 0.001), 0.001)
     for k in range(6):
         t = np.radians(60 * k + 30)
@@ -259,9 +256,7 @@ def bearing_parts(ri, ro, w, n, c):
     h = w / 2
     b = 0.0008
     g = lambda s: [(rb * 1.02 * np.sin(a), np.sign(s) * rb * 1.02 * np.cos(a)) for a in np.linspace(0.55, -0.55, 7)]
-    out = loop(
-        [(-h, ro - t), (-h, ro - b), (-h + b, ro), (h - b, ro), (h, ro - b), (h, ro - t)] + [(y, rm + d) for y, d in g(1)], 'steel', 48
-    )
+    out = loop([(-h, ro - t), (-h, ro - b), (-h + b, ro), (h - b, ro), (h, ro - b), (h, ro - t)] + [(y, rm + d) for y, d in g(1)], 'steel', 48)
     inn = loop([(-h, ri), (-h, ri + t)] + [(-y, rm + d) for y, d in g(-1)] + [(h, ri + t), (h, ri)], 'steel', 48)
     bl = M()
     s = sphere(rb, 14, 'mirror')
@@ -380,9 +375,9 @@ def oil_pump():
     for a in (45, 225):
         p = P_(a, 0.0370)
         hs = hs + cyl(0.0065, 0.0120, 16, 0.0010, 'cast_al', 'y', p + [0, 0.0120, 0], rin=0.0030)
-    ov = lathe(
-        [(0.0202, 0), (0.0202, 0.0330), (0.0212, 0.0335), (0.0230, 0.0300), (0.0300, 0.0220), (0.0300, 0)], 44, 'cast_al', 'y', 34
-    ) + pipe([(0, 0.022, 0), (0, 0.038, 0)], 0.0085, 14, 'mach_al', 0.01)
+    ov = lathe([(0.0202, 0), (0.0202, 0.0330), (0.0212, 0.0335), (0.0230, 0.0300), (0.0300, 0.0220), (0.0300, 0)], 44, 'cast_al', 'y', 34) + pipe(
+        [(0, 0.022, 0), (0, 0.038, 0)], 0.0085, 14, 'mach_al', 0.01
+    )
     orr = torus(0.0240, 0.0012, 40, 8, 'rubber', 'y', (0, 0.0262, 0)) + torus(0.0095, 0.0010, 28, 8, 'rubber', 'y', (0, 0.0370, 0))
     bo = M()
     for a in (45, 225):

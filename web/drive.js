@@ -17,7 +17,7 @@ const TOUR = [[0, 0, 0], [1.5, 95, 0], [13, 95, 9], [16, 95, -9], [19, 95, 0], [
 export class Drive {
   constructor(motion, ratio, field) {
     this.m = motion; this.ratio = ratio; this.f = field; this.t = 0; this.v = 0; this.a = 0; this.want = { v: 0, wheel: 0 }; this.auto = true; this.bench = null;
-    this.x = 0; this.y = 0; this.psi = 0; this.wheelAt = 0; this.out = {}; this.kappa = 0; this.steer = [0, 0];
+    this.x = 0; this.y = 0; this.psi = 0; this.wheelAt = 0; this.out = {}; this.kappa = 0; this.steer = [0, 0]; this.slip = 0;
     this.full = TAU * motion.t.travel / motion.t.pin;          // steering wheel from straight ahead to the stop
   }
   /* most acceleration the motors can give at this speed */
@@ -44,9 +44,11 @@ export class Drive {
     const m = this.m, one = (side) => { const y = side === 'l' ? m.s.rack : -m.s.rack, q = m.upright('f', y, 0), a = 2 * Math.atan2(q[2], q[3]); return side === 'l' ? a : -a; };
     this.steer = [one('l'), one('r')]; const tan = (Math.tan(this.steer[0]) + Math.tan(this.steer[1])) / 2; this.kappa = tan / CAR.base / (1 + (this.v / CAR.settle) ** 2);
   }
+  /* how fast a wheel turns, against the middle of the rear axle. slip = 1: the left wheels spin on ice, the right ones stand still */
+  pace(n) { const k = this.kappa, front = n[0] === 'f', side = n[1] === 'l' ? 1 : -1; return Math.hypot(1 - k * side * (front ? .798 : .807), front ? k * CAR.base : 0) + side * this.slip; }
   /* turn everything by what dt seconds of driving would turn it */
   roll(dt) {
-    const s = this.m.s, k = this.kappa, w = this.v / CAR.R * dt; for (const [n, x, y] of [['fl', 1, .798], ['fr', 1, -.798], ['rl', 0, .807], ['rr', 0, -.807]]) s.turn[n] += w * Math.hypot(1 - k * y, x * k * CAR.base);
+    const s = this.m.s, k = this.kappa, w = this.v / CAR.R * dt; for (const n in s.turn) s.turn[n] += w * this.pace(n);
     s.rear = (s.turn.rl + s.turn.rr) / 2 * this.ratio; s.front = -(s.turn.fl + s.turn.fr) / 2 * this.ratio;      // each differential turns at the mean of its two wheels
     const d = w * CAR.seen; this.psi += k * d; this.x = mod(this.x + d * Math.cos(this.psi), 100); this.y = mod(this.y + d * Math.sin(this.psi), 100);
   }

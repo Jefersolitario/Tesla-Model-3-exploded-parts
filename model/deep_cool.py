@@ -109,9 +109,7 @@ def compressor(c, mv):
     hf = Point(0, 0).buffer(0.0250, 28).intersection(sbox(0.0, -0.03, 0.03, 0.03)).difference(Point(0, 0).buffer(0.0086, 20))
     sh = sh + _pull(hf, -0.0140, -0.0060, 'brass', 0.0004, 1)
     b1, b2 = bearing_parts(0.0070, 0.0170, 0.009, 8, (0, -0.0865, 0))[0], bearing_parts(0.0085, 0.0205, 0.010, 8, (0, -0.0010, 0))[0]
-    ic = rbox(0.0860, 0.0800, 0.0220, 0.008, 'cast_al', (0, 0.030, 0.0680)) + rbox(
-        0.0340, 0.0360, 0.0240, 0.004, 'hv_orange', (0.010, 0.088, 0.0640)
-    )
+    ic = rbox(0.0860, 0.0800, 0.0220, 0.008, 'cast_al', (0, 0.030, 0.0680)) + rbox(0.0340, 0.0360, 0.0240, 0.004, 'hv_orange', (0.010, 0.088, 0.0640))
     ib = pcb_board(0.076, 0.070, 0.0016, seed=33, dens=1.1).move(0, 0.030, 0.0555)
     return [
         ('ic', 'Inverter cover', at(ic), (0, 0, 0.150), 'cmp_invcover', 0),
@@ -144,9 +142,7 @@ def octovalve(c, mv):
         up = up.union(sd_cyl((px, y, 0.045), (px, y, 0.0575), pr, 0.0015), 0.003)
     for k in range(8):
         a = np.radians(45 * k + 22.5)
-        up = up.cut(
-            sd_cyl((0.0270 * np.cos(a), 0.0270 * np.sin(a), 0.035), (0.0270 * np.cos(a), 0.0270 * np.sin(a), 0.07), 0.0072, 0.0008), 0.0008
-        )
+        up = up.cut(sd_cyl((0.0270 * np.cos(a), 0.0270 * np.sin(a), 0.035), (0.0270 * np.cos(a), 0.0270 * np.sin(a), 0.07), 0.0072, 0.0008), 0.0008)
     for y, z_, pr in ((-0.152, -0.036, 0.0130), (-0.182, -0.032, 0.0105)):
         lo = lo.union(sd_cyl((-0.03, y, z_), (-0.0665, y, z_), pr, 0.002), 0.004)
     up = up.mesh(0.0030, 'plastic_black', target=8000)
@@ -184,9 +180,7 @@ def octovalve(c, mv):
         48,
         'plastic_grey',
     ) + cyl(0.0050, 0.0100, 20, 0.0006, 'steel', 'z', (0, 0, 0.0640))
-    g1 = extrude(
-        Polygon(gear_outline(48, 0.00125, pts=2)).difference(Point(0, 0).buffer(0.0064, 12)), 0.0050, 0.0002, 'plastic_grey', 0.0760, nb=1
-    )
+    g1 = extrude(Polygon(gear_outline(48, 0.00125, pts=2)).difference(Point(0, 0).buffer(0.0064, 12)), 0.0050, 0.0002, 'plastic_grey', 0.0760, nb=1)
     g2 = (
         extrude(Polygon(gear_outline(12, 0.00125, pts=2)), 0.0060, 0.0002, 'brass', 0.0755, nb=1)
         .rot('z', 15)
@@ -198,9 +192,7 @@ def octovalve(c, mv):
     dr = np.array([0.0265, 0.0265]) + np.array([np.cos(np.radians(205)), np.sin(np.radians(205))]) * 0.0207
     mot = (
         w.move(dr[0], dr[1], 0)
-        + z([(0.0885, 0), (0.0885, 0.0135), (0.0895, 0.0145), (0.1040, 0.0145), (0.1050, 0.0135), (0.1050, 0)], 28, 'steel').move(
-            dr[0], dr[1], 0
-        )
+        + z([(0.0885, 0), (0.0885, 0.0135), (0.0895, 0.0145), (0.1040, 0.0145), (0.1050, 0.0135), (0.1050, 0)], 28, 'steel').move(dr[0], dr[1], 0)
         + cyl(0.0014, 0.012, 10, 0.0002, 'steel', 'z', (dr[0], dr[1], 0.086))
     )
     brd = pcb_board(0.030, 0.040, 0.0014, seed=41, dens=1.0).move(-0.018, -0.012, 0.0800)

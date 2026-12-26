@@ -5,7 +5,7 @@ from embreex import rtcore_scene
 from embreex.mesh_construction import TriangleMesh
 from finished import META, NODES, PARENT, copies, extent, section
 from shapely import affinity
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Polygon
 from shapely.ops import polygonize, unary_union
 
 SPIN = {s[0]: s[1:] for s in META['spin']}  # part: (axis x, axis z, speed, orbit x, orbit z, orbit speed)
@@ -14,9 +14,15 @@ LIMIT = 0.1  # mm2; touching flanks are drawn with short straight edges, which o
 
 def outline(name, y):
     """the solid cross-section of a part at one y"""
-    V, T = copies(NODES[name])[0]
+    return across(*copies(NODES[name])[0], y)
+
+
+def across(V, T, y, filled=False):
     y += 0.000137  # keeps the cut away from the corners of the mesh
     lines = [LineString(s) for s in np.round(section(V, T, 1, y)[:, :, [0, 2]], 7) if (s[0] != s[1]).any()]
+    if filled:  # everything inside the outline, holes too; lines a few microns wide close the seams between the pieces of a part
+        shape = unary_union([s.buffer(3e-6) for s in lines])
+        return unary_union([Polygon(g.exterior) for g in getattr(shape, 'geoms', [shape])])
     scene = rtcore_scene.EmbreeScene()
     TriangleMesh(scene, V.astype(np.float32), T.astype(np.int32))
     F = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
@@ -66,6 +72,29 @@ def check(a, b, y):
     return good
 
 
+def bevel(unit, n=33):
+    """Left side gear against spider gear 1, turned against each other through one tooth. Both are cones with their tips in the
+    middle of the differential, so the cut goes across the slanted line where they touch."""
+    ratio, C = META['diff'][1], np.array([sum(extent(unit + '_xpin', k)) / 2 for k in range(3)])
+    lean = np.arctan(1 / ratio)
+    c, s = np.cos(lean), np.sin(lean)
+    line = np.array([[1, 0, 0], [0, s, c], [0, -c, s]])  # turns that slanted line into the y axis
+    (Vs, Ts), (Vp, Tp) = (copies(NODES[unit + k])[0] for k in ('_sgl', '_sp1'))
+    worst, gaps = 0, []
+    for a in np.linspace(0, 2 * np.pi / 16, n):
+        cs, ss, cp, sp = np.cos(a), np.sin(a), np.cos(-a * ratio), np.sin(-a * ratio)
+        side = (Vs - C) @ np.array([[cs, 0, ss], [0, 1, 0], [-ss, 0, cs]]).T
+        small = (Vp - C) @ np.array([[cp, -sp, 0], [sp, cp, 0], [0, 0, 1]]).T
+        P, Q = across(side @ line.T, Ts, 0.0272, True), across(small @ line.T, Tp, 0.0272, True)  # bores filled: only the teeth matter here
+        worst = max(worst, P.intersection(Q).area * 1e6)
+        gaps.append(P.distance(Q) * 1e3)
+    good = worst < LIMIT and max(gaps) < 1
+    print(
+        f'{"ok  " if good else "FAIL"} Side gear / Spider gear ({unit}_sgl, {unit}_sp1): overlap {worst:.3f} mm2, gap {min(gaps):.2f} to {max(gaps):.2f} mm'
+    )
+    return good
+
+
 def middle(name):
     return sum(extent(name, 1)) / 2
 
@@ -76,5 +105,6 @@ results.append(check('th_comp_ob', 'th_comp_fx', extent('th_comp_ob', 1)[1] - 0.
 for unit in ('dur', 'duf'):
     for a, b in (('_shaft', '_ibig'), ('_ipin', '_ring'), ('_op_go', '_op_gi')):
         results.append(check(unit + a, unit + b, middle(unit + b)))
+    results.append(bevel(unit))
 print(f'{sum(results)} of {len(results)} pairs run clear')
 raise SystemExit(not all(results))

@@ -23,8 +23,8 @@ const flip = (T) => [-T[0], T[1], -T[2], T[3], T[4], -T[5], T[6]];              
 const Y = [0, 1, 0];
 
 export class Motion {
-  constructor(assembly, table, spins, axles = []) {
-    this.a = assembly; this.t = table; const v = (o) => o; this.F = v(table.F); this.R = v(table.R);
+  constructor(assembly, table, spins, axles = [], diff = [0, 0]) {
+    this.a = assembly; this.t = table; this.diff = diff; const v = (o) => o; this.F = v(table.F); this.R = v(table.R);
     this.n = assembly.e.leaves.length; this.pose = Array(this.n).fill(I); this.bend = new Map(); this.rules = []; this.free = [];
     const own = Array(this.n).fill(false), id = (s) => assembly.id(s), leaves = (names) => names.flatMap(s => { const i = id(s); return i < 0 ? [] : assembly.under[i]; });
     this.bodies = {};
@@ -42,6 +42,7 @@ export class Motion {
       body('up_' + r, 'rs_knuckle_' + s, 'rs_kb_' + s); body('uf_' + r, 'rs_uf_' + s); body('ur_' + r, 'rs_ur_' + s); body('lf_' + r, s === 'l' ? 'rs_lf_l' : 'rs_rf_r'); body('toe_' + r, 'rs_toe_' + s); body('sl_' + r, 'rs_sl_' + s); body('spring_' + r, 'rs_spring_' + s);
       body('dtop_' + r, 'rs_dmp_mt_' + s, 'rs_dmp_bump_' + s, 'rs_dmp_rod_' + s, 'rs_dmp_pis_' + s, 'rs_dmp_dust_' + s); body('dlow_' + r, 'rs_damper_' + s);
     }
+    for (const [u, x, far] of [['dur', 'r', 'r'], ['duf', 'f', 'l']]) { for (const s of ['l', 'r']) body('side_' + x + s, `${u}_sg${s}`, ...(s === far ? [u + '_far'] : [])); body('spider1_' + x, u + '_sp1'); body('spider2_' + x, u + '_sp2'); }
     body('bar', 'rk_bar'); body('pin', 'rk_pin'); body('nut', 'rk_nut'); body('balls', 'rk_bal'); body('small', 'rk_sm'); body('bootl', 'rk_bl'); body('bootr', 'rk_br'); body('column', 'sw_wheel', 'sw_keys', 'sw_air', 'sw_in'); for (const k of ['x1', 'mid', 'x2', 'cy', 'x3', 'out']) body(k, 'sw_' + k);
     // everything else that turns about a shaft of its own: motors, gears, pumps (the list comes from the model)
     this.spins = spins.map(([s, x, z, r, ox, oz, or, only]) => ({ L: leaves([s]).filter(k => only || !own[k]), x, z, r, ox, oz, or, only, on: s.startsWith('dur') ? 'rear' : s.startsWith('duf') ? 'front' : s.startsWith('th_') ? 'comp' : 'epb' })).filter(q => q.L.length);
@@ -79,6 +80,11 @@ export class Motion {
         for (const [k, i, o] of [['uf', 'UFI', 'UFO'], ['ur', 'URI', 'URO'], ['lf', 'LFI', 'LFO'], ['toe', 'TOI', 'TOO'], ['sl', 'SLI', 'SLO']]) this.put(k + '_' + w, rod(R[i], R[o], R[i], at(up, R[o])), side);
         const sl = rod(R.SLI, R.SLO, R.SLI, at(up, R.SLO)); this.damper(w, R.DL, R.DT, at(up, R.DL), .215, .25, side, sl); this.shaft(w, 1, .318, up, hub, side);
       }
+    }
+    // ---- differentials: each side gear turns with its wheel, the case at their mean, and the spider gears make up the difference by rolling on their pin
+    for (const [x, X, z] of [['f', AX, .348], ['r', -AX, .318]]) {
+      const [y, teeth] = this.diff, c = [X, 0, z], C = [X, x === 'f' ? -y : y, z], l = s.turn[x + 'l'], r = s.turn[x + 'r'], T = spin(Y, (l + r) / 2, c), roll = (l - r) / 2 * teeth;
+      this.put(`side_${x}l`, spin(Y, l, c)); this.put(`side_${x}r`, spin(Y, r, c)); this.put('spider1_' + x, then(T, spin([0, 0, 1], -roll, C))); this.put('spider2_' + x, then(T, spin([0, 0, 1], roll, C)));
     }
     // ---- steering: rack, pinion, ball nut, belt wheel, steering wheel
     const r = s.rack, X = F.RA[0], Z = F.RA[2], nut = TAU * r / .007, step = TAU / 16, m = ((nut / 2) % step + step) % step, S = t.shaft; this.wheel = TAU * r / t.pin;

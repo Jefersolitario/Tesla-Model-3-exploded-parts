@@ -185,8 +185,10 @@ export const INFO = {
   diff: 'Second reduction, 24 teeth driving 83, with the differential inside. It lets the two wheels turn at different speeds in a corner.',
   ring_gear: 'The two steps multiply: 81/31 × 83/24. The motor turns 9.04 times for every turn of the wheels.',
   diff_case: 'Turns with the ring gear and carries the small gears inside it.',
-  side_gears: 'Each one drives one wheel.',
-  spider: 'They stay still when you drive straight and roll between the side gears when one wheel turns faster.',
+  side_gear: 'Splined to the half shaft, so it always turns as fast as its wheel.',
+  spider: 'Stays still on its pin when you drive straight, and rolls between the side gears when one wheel turns faster.',
+  spider_pin: 'Runs through both spider gears and sits in the differential case.',
+  far_shaft: 'The differential sits at one end of the drive unit, so the wheel at the other end needs a longer way out.',
   gear_cover: 'Closes the gearbox and holds the outer bearings. The ribs keep it stiff and quiet.',
   oil_pump: 'Electric, so its speed does not depend on the car’s. It sends oil through the motor to cool it, and to the gears.',
   op_cap: 'Closes the motor. Power and commands come in through its plug.',
@@ -383,7 +385,7 @@ export const INFO = {
 
 // Drawn the way such parts are usually built: no source at hand confirms the layout for this car.
 export const TYPICAL = new Set(`jacket ct_shell ct_fixed ct_moving ct_spring ct_plunger ct_coil ct_base br_outer br_balls br_cage br_inner
- op_cap op_board op_stator op_rotor op_housing op_outer op_inner op_cover cv_cup cv_spider cv_rollers cv_inner cv_cage cv_balls
+ op_cap op_board op_stator op_rotor op_housing op_outer op_inner op_cover cv_cup cv_spider cv_rollers cv_inner cv_cage cv_balls far_shaft
  cmp_invcover cmp_board cmp_housing cmp_stator cmp_shaft cmp_bearings cmp_antirot cmp_orbit cmp_fixed cmp_cover man_exv oct_seal oct_rotor oct_lid oct_gears oct_board
  cp_housing cp_impeller cp_rotor cp_oring cp_can cp_stator cp_board cp_cap tire_cap tire_belt2 tire_belt1 tire_ply tire_bead tire_liner
  cal_pins cal_pipe pad_shim epb epb_nut epb_thrust epb_spindle epb_cover epb_pinion epb_gear epb_motor epb_sun epb_planets epb_ring epb_carrier
