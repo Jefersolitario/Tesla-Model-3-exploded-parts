@@ -255,7 +255,33 @@ ok('and one more', (await state()).focus === 'wheel_rl');
 // ---- cooling and suspension
 await goTo('thermal');
 s = await state();
-ok('cooling opens', s.focus === 'thermal', s);
+ok('the heat pump opens and can play', s.focus === 'thermal' && s.play, s);
+await page.tap('#play');
+await page.waitForFunction(() => window.viewer.play.tubes?.visible, null, { timeout: 120000, polling: 200 });
+const pump = () =>
+  page.evaluate(() => {
+    const p = window.viewer.play, S = p.hp.state, el = (i) => document.getElementById(i);
+    return { view: p.view, auto: p.auto, rpm: Math.round(p.rpm), cop: S.cop, cold: S.te, hot: S.tc, moved: [...p.hp.off].filter(Boolean).length, reads: el('reads').innerText, pins: [...document.querySelectorAll('#pins span')].filter((b) => !b.hidden).map((b) => b.textContent), chart: !el('plot').hidden && el('plot').querySelector('.loop').getAttribute('d').length > 20 };
+  });
+await wait(2500);
+const h0 = await pump();
+ok('refrigerant flows, and the chart and names are there', h0.view === 'heat' && h0.moved > 10 && h0.chart && h0.pins.includes('Compressor') && h0.reads.includes('kW'), h0);
+await page.locator('#knobs input').nth(0).fill('-20');
+await page.waitForFunction((r) => window.viewer.play.rpm > r + 300, h0.rpm, { timeout: 60000, polling: 200 });
+const h1 = await pump();
+ok('colder outside: the compressor works harder for less', h1.auto && h1.cop < h0.cop && h1.cold < h0.cold, [h0, h1]);
+await page.locator('#knobs input').nth(1).fill('8600');
+await wait(1500);
+ok('moving the compressor slider ends Auto', !(await pump()).auto);
+await page.locator('#views button', { hasText: 'Cool cabin' }).tap();
+await wait(2500);
+const h2 = await pump();
+ok('cooling uses the evaporator', h2.view === 'cabin' && h2.pins.includes('Evaporator') && h2.cold < 23, h2);
+await page.tap('#play');
+await wait(800);
+s = await state();
+ok('Stop opens it again', !s.on && s.open === 1, s);
+await goTo('thermal');
 await shortcut('Supermanifold');
 await rest();
 await shortcut('Octovalve');

@@ -41,7 +41,7 @@ export class Assembly {
     e.leaves.forEach((L, k) => {
       const i = L.node, T = mo ? mo.pose[k] : REST, B = mo && mo.bend.get(k); let x = off[i * 3], y = off[i * 3 + 1], z = off[i * 3 + 2];
       if (B) e.bend(k, B[0], [B[0][4] + x, B[0][5] + y, B[0][6] + z], B[1], B[2]);      // held at both ends
-      e.setPart(k, x + T[4], y + T[5], z + T[6], eff[i], eh[i] + (B ? 2 : 0) + (this.cut?.has(k) ? 4 : 0), T, ZERO);
+      e.setPart(k, x + T[4], y + T[5], z + T[6], eff[i], eh[i] + (B ? 2 : 0) + (this.cut?.has(k) ? 4 : 0) + (this.tints?.has(k) ? 8 : 0), T, ZERO); if (this.tints?.has(k)) e.tint(k, this.tints.get(k));
     });
     e.commit();
   }

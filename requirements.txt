@@ -7,3 +7,4 @@ embreex==4.4.0.post1
 fast_simplification==0.2.0
 meshoptimizer==0.2.30a0
 triangle==20250106
+CoolProp==8.1.0

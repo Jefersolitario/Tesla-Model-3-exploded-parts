@@ -15,6 +15,7 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
 import deep_up as UP
+import steer_shaft as SS
 from paths import WEB
 
 AX, HZ = 1.4375, 0.345
@@ -68,7 +69,7 @@ def angles(q):
 
 def main():
     hf, hr = np.array([AX, 0.798, HZ]), np.array([-AX, 0.807, HZ])
-    racks, heights = np.linspace(-TRAVEL, TRAVEL, 33), np.linspace(-0.06, 0.06, 9)
+    racks, heights = np.linspace(-TRAVEL, TRAVEL, 65), np.linspace(-0.06, 0.06, 13)
     front = sweep(F, FRONT, hf, racks, heights)
     rear = sweep(R, REAR, hr, np.array([0.0]), heights)[0]
     mid = len(heights) // 2
@@ -76,7 +77,7 @@ def main():
     r = -l[::-1]
     print(" rack mm  left  right deg   camber l   turning circle between curbs m")
     base, half = 2 * AX, hf[1]
-    for i in range(0, len(racks), 4):
+    for i in range(0, len(racks), 8):
         c = angles(front[i, mid])[1]
         k = (np.tan(np.radians(l[i])) + np.tan(np.radians(r[i]))) / 2 / base  # curvature of the middle of the rear axle
         R0 = 1 / abs(k) if abs(k) > 1e-6 else np.inf
@@ -88,7 +89,7 @@ def main():
     r6 = lambda x: np.round(x, 6).tolist()
     data = dict(
         travel=round(TRAVEL, 6), pin=round(PIN, 6), hub=[r6(hf), r6(hr)], racks=r6(racks), heights=r6(heights), front=r6(front), rear=r6(rear),
-        F={k: r6(v) for k, v in F.items()}, R={k: r6(v) for k, v in R.items()}, joint=[round(UP.JOINT[k], 6) for k in "fr"],
+        F={k: r6(v) for k, v in F.items()}, R={k: r6(v) for k, v in R.items()}, joint=[round(UP.JOINT[k], 6) for k in "fr"], shaft={k: r6(v) for k, v in SS.FRAME.items()},
     )  # fmt: skip
     (WEB / "motion.json").write_text(json.dumps(data, separators=(",", ":")))
     print("web/motion.json", (WEB / "motion.json").stat().st_size // 1000, "kB")

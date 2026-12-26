@@ -8,6 +8,8 @@ from shapely import affinity
 from deep_wheel import _pull, loop, ring, P_
 from deep_drive import bearing_parts
 import chassis as CH
+import steer_shaft as SS
+from steer_shaft import _ry
 
 
 def zl(p, n, m, cr=34):
@@ -401,13 +403,16 @@ def tie_rod(a, b):
 
 # ------------------------------------------------------------------ steering rack
 def rack():
+    """housing, bar, pinion and the motor that helps; the pinion sits where steer_shaft.py needs it"""
     X, Z = 1.592, 0.272
     mx, mz = 1.6440, 0.3035
     yb = -0.2500
     MR = 0.0360
     C = lambda x, y, z: (x, y, z)
-    pd = nrm(np.array([-0.020, 0.015, 0.128]))
-    p0 = np.array([X - 0.0202, 0.118, Z])  # pinion axis
+    pd = SS.PD
+    p0 = SS.P0 + [X - SS.BAR[0], 0, 0]  # pinion axis
+    yp = SS.YP
+    lean = lambda x, y, z: tuple(_ry(SS.TILT) @ np.array([x - X, 0, z - Z]) + [X, y, Z])  # the pinion, its housing and the yoke lean back together
     # housing, bored right through
     s = union(
         [
@@ -417,12 +422,12 @@ def rack():
             sd_box((1.612, yb - 0.002, 0.285), (0.0490, 0.0200, 0.0490), 0.010),
             sd_cyl((X, yb, Z), (X, yb + 0.0335, Z), 0.0385, 0.003),
             sd_cyl(p0 - pd * 0.030, p0 + pd * 0.118, 0.0245, 0.004),
-            sd_cyl((X, 0.118, Z), (X + 0.0500, 0.118, Z), 0.0190, 0.003),
+            sd_cyl((X, yp, Z), lean(X + 0.0500, yp, Z), 0.0190, 0.003),
             sd_cyl((mx, yb + 0.010, mz), (mx, yb + 0.034, mz), 0.0400, 0.003),
         ],
         0.008,
     )
-    for y in (-0.27, 0.22):
+    for y in (-0.27, 0.15):
         s = s.union(sd_box((X, y, 0.2360), (0.0375, 0.0200, 0.0100), 0.004), 0.010)
     s = (
         s.cut(sd_cyl((X, -0.36, Z), (X, 0.36, Z), 0.0180, 0.001), 0.001)
@@ -430,29 +435,30 @@ def rack():
         .cut(sd_cyl((X, yb - 0.03, Z), (X, yb + 0.0290, Z), 0.0332, 0.0006), 0.0008)
         .cut(sd_box((1.612, yb - 0.0120, 0.285), (0.0440, 0.0265, 0.0440), 0.008), 0.002)
         .cut(sd_cyl(p0 - pd * 0.026, p0 + pd * 0.14, 0.0192, 0.001), 0.001)
-        .cut(sd_cyl((X, 0.118, Z), (X + 0.07, 0.118, Z), 0.0140, 0.001), 0.001)
+        .cut(sd_cyl((X, yp, Z), lean(X + 0.07, yp, Z), 0.0140, 0.001), 0.001)
         .cut(sd_cyl((mx, yb, mz), (mx, yb + 0.06, mz), 0.0120, 0.001), 0.001)
         .cut(sd_cyl((mx, yb + 0.0345, mz), (mx, 0.0, mz), MR + 0.0018, 0.001), 0.001)
     )
     hou = s.mesh(0.0033, 'cast_al', target=12000)
-    for y in (-0.27, 0.22):
+    for y in (-0.27, 0.15):
         hou = hou + bolt(0.010, 'steel').at((X + 0.028, y, 0.246)) + bolt(0.010, 'steel').at((X - 0.027, y, 0.246))
     # rack bar: teeth on the pinion side, ball-screw thread at the other end
     bar = lathe(
         [(-0.352, 0), (-0.352, 0.0120), (-0.350, 0.0130), (0.350, 0.0130), (0.352, 0.0120), (0.352, 0)], 32, 'mach_al', 'y', 34, c=(X, 0, Z)
     )
     pit = 0.00675
+    y0 = yp - 0.074
     t = []
     for i in range(23):
-        y = 0.044 + i * pit
+        y = y0 + i * pit
         t += [(y, -0.0091), (y + pit * 0.24, -0.0136), (y + pit * 0.48, -0.0136), (y + pit * 0.72, -0.0091)]
-    tp = Polygon([(0.044, -0.0040)] + t + [(0.044 + 23 * pit, -0.0091), (0.044 + 23 * pit, -0.0040)])
+    tp = Polygon([(y0, -0.0040)] + t + [(y0 + 23 * pit, -0.0091), (y0 + 23 * pit, -0.0040)])
     tm = extrude(tp, 0.0230, 0.0005, 'steel', -0.0115, nb=1)
     q = tm.copy()
     q.V = np.c_[X + tm.V[:, 1], tm.V[:, 0], Z + tm.V[:, 2]]
     q.N = tm.N[:, [1, 0, 2]]
     q.T = tm.T[:, ::-1].copy()
-    bar = bar + q
+    bar = bar + q.rot('y', SS.TILT, (X, 0, Z))
     n = 27 * 15
     th = np.linspace(0, 27 * 2 * np.pi, n)
     bar = bar + sweep(
@@ -550,10 +556,10 @@ def rack():
                 (0.0570, 0.0060),
                 (0.0700, 0.0060),
                 (0.0710, 0.0090),
-                (0.1500, 0.0090),
-                (0.1510, 0.0080),
-                (0.1650, 0.0080),
-                (0.1650, 0),
+                (0.1310, 0.0090),
+                (0.1320, 0.0080),
+                (0.1360, 0.0080),
+                (0.1360, 0),
             ],
             24,
             'steel',
@@ -573,10 +579,10 @@ def rack():
             'resin',
             'x',
             40,
-            c=(X, 0.118, Z),
+            c=(X, yp, Z),
         )
         + coil_spring(0.0072, 0.0012, 0.0130, 4, 6, 14, 'steel').xf(
-            np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float), (X + 0.0305, 0.118, Z)
+            np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float), (X + 0.0305, yp, Z)
         )
         + lathe(
             [(0.0440, 0), (0.0440, 0.0138), (0.0520, 0.0138), (0.0520, 0.0090), (0.0560, 0.0090), (0.0560, 0)],
@@ -584,9 +590,9 @@ def rack():
             'steel_dark',
             'x',
             34,
-            c=(X, 0.118, Z),
+            c=(X, yp, Z),
         )
-    )
+    ).rot('y', SS.TILT, (X, 0, Z))
 
     def boot(s):
         o = [(0.330 + i * 0.011, (0.0300 - i * 0.0016) + (0.0055 if (i * 2) % 2 else 0)) for i in np.arange(0, 9, 0.5)]

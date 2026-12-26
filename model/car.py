@@ -6,7 +6,7 @@ t0 = time.time()
 from fit import *
 from tree import export
 from paths import CACHE, pack
-import battery as BT, driveunit as DU, deep_up as UPR
+import battery as BT, driveunit as DU, deep_up as UPR, steer_shaft as SS
 
 E_ = BD.exterior()
 K = BD.cabin()
@@ -81,10 +81,8 @@ st = K['steer']
 air = OLD['st_air'].mesh
 ca = air.V.mean(0)
 st.add(Node('sw_air', 'Driver airbag', air.move(*(np.array([0.415, 0.375, 0.858]) - ca)), off=(-0.10, 0, 0.02), info='airbag', hid=1))
-hv_, ccb = OLD['hvac'].mesh.move(-0.020, 0, 0), OLD['ccb'].mesh.move(-0.140, 0, 0.062)
-V_ = hv_.V
-w_ = sm(0.14, 0.19, -V_[:, 1])
-V_[:, 2] = V_[:, 2] * (1 - w_) + (0.605 + (V_[:, 2] - 0.43) * 0.54) * w_  # fan box above the passenger's feet
+st.add(*SS.parts())
+ccb = OLD['ccb'].mesh.move(-0.140, 0, 0.062)
 cab = Node(
     'cabin',
     'Cabin',
@@ -95,7 +93,7 @@ cab = Node(
         cr(K['dash'], (0.34, 0, 0.30)),
         cr(K['disp'], (0.10, 0, 0.56)),
         cr(st, (0.10, 0, 0.30)),
-        Node('hvac', 'Climate unit', hv_, off=(0.86, 0, 0.06), info='hvac', hid=1),
+        CL.unit(),
         Node('ccb', 'Cross-car beam', ccb, off=(0.56, 0, 0.02), info='cross_beam', hid=1),
         cr(K['cons'], (0.06, 0, 0.10)),
         cr(K['pedals'] if 'pedals' in K else K['pedal'], (0.42, 0.10, -0.18)),
@@ -156,6 +154,7 @@ root.add(A(duf, (0.34, 0, 0.46), LO))
 root.add(A(thermal(), (0.92, 0, 0.10), (0.46, 0.88)))
 root.add(
     A(Node('hv', 'High-voltage cables', cables(), info='hv_cables', hid=1), (0, 0, 0.62), (0.56, 0.94)),
+    A(Node('cpipe', 'Coolant pipes to the motors', CL.line('unit_a', 'unit_b', 'unit_c'), info='coolant_pipes', hid=1), (0, 0, 0.50), (0.56, 0.94)),
     A(
         Node(
             'port',
@@ -274,10 +273,14 @@ SP = [[a[0]] + [v if isinstance(v, str) else round(float(v), 5) for v in a[1:]] 
 for c in root.ch:  # nothing of these can be seen from outside while the car is closed
     if c.id in ('thermal', 'rack', 'sub_f', 'sub_r') or c.id[:5] in ('fsus_', 'rsus_', 'shaft'):
         c.hid = 1
-META = dict(spin=SP, ratio=round(DU.Z2 / DU.Z1 * DU.Z4 / DU.Z3, 3))
+META = dict(spin=SP, axles=CL.axles(), ratio=round(DU.Z2 / DU.Z1 * DU.Z4 / DU.Z3, 3))
 if __name__ == '__main__':
     print('built', round(time.time() - t0, 1), 's')
     pickle.dump(root, open(CACHE / 'root.pkl', 'wb'))
     pickle.dump(META, open(CACHE / 'meta.pkl', 'wb'))
     export(root, str(CACHE / 'car'), meta=META)
     pack()
+    import linkage, heat_cycle  # both read sizes from the parts above
+
+    linkage.main()
+    heat_cycle.main()

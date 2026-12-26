@@ -5,7 +5,7 @@ import numpy as np
 from geom import *
 from tree import Node, refine
 import body as BD, chassis as CH, systems as SY
-import deep_wheel as DW, deep_drive as DD, deep_sus as DS, deep_cool as DC, deep_up as UP
+import deep_wheel as DW, deep_drive as DD, deep_sus as DS, deep_cool as DC, deep_up as UP, climate as CL
 from shapely.geometry import Polygon, Point, box as sbox
 from first import OLD
 
@@ -176,120 +176,48 @@ def pk(p):
 
 
 def thermal():
-    r, c = SY.radiator()
+    r, _ = SY.radiator()
     fs, fb = SY.fan()
-    comp, man, ch, pm, bt, pipes = SY.heat_pump()
+    _, _, ch, _, bt, _ = SY.heat_pump()
     D = (-0.235, 0, 0.030)
     mv = lambda m: m.move(*D)
     u = np.array([np.cos(np.radians(-PK_A)), 0, np.sin(np.radians(-PK_A))])
-    H = 'hose'
-    q = lambda x, y, z: (x + D[0], y, z + D[2])
-    by = 0.178
-    h = M()
-    h = h + pipe(
-        [
-            pk((1.965, 0.318, 0.470)),
-            pk((1.925, 0.318, 0.470)),
-            (1.830, 0.372, 0.400),
-            (1.640, 0.372, 0.430),
-            (1.600, 0.335, 0.490),
-            q(1.856, 0.335, 0.500),
-        ],
-        0.0150,
-        14,
-        H,
-        0.030,
-    )
-    h = h + pipe(
-        [
-            pk((1.965, -0.318, 0.290)),
-            pk((1.925, -0.318, 0.290)),
-            (1.800, -0.330, 0.260),
-            (1.735, -0.200, 0.390),
-            (1.660, 0.060, 0.405),
-            (1.600, 0.060, 0.425),
-            (1.600, 0.060, 0.535),
-        ],
-        0.0145,
-        14,
-        H,
-        0.022,
-    )
-    h = h + pipe(
-        [
-            (1.600, 0.010, 0.535),
-            (1.600, 0.010, 0.430),
-            (1.665, 0.030, 0.395),
-            (1.735, 0.200, 0.380),
-            (1.745, 0.290, 0.250),
-            (1.695, 0.296, 0.164),
-            (1.560, 0.280, 0.160),
-            (1.330, -0.050, 0.165),
-            (1.240, -0.090, by),
-            (1.052, -0.090, by),
-        ],
-        0.0130,
-        14,
-        H,
-        0.022,
-    )
-    h = h + pipe(
-        [
-            (1.600, -0.040, 0.535),
-            (1.600, -0.040, 0.430),
-            (1.660, -0.020, 0.365),
-            (1.715, 0.140, 0.350),
-            (1.725, 0.232, 0.240),
-            (1.680, 0.236, 0.164),
-            (1.560, 0.220, 0.160),
-            (1.330, -0.110, 0.165),
-            (1.240, -0.150, by),
-            (1.052, -0.150, by),
-        ],
-        0.0130,
-        14,
-        H,
-        0.022,
-    )
     N = lambda *a, **k: Node(*a, **k)
     o = lambda s, dz=0: tuple(u * s + [0, 0, dz])
     comp_ = DW.group('th_comp', 'Compressor', 'compressor', DC.compressor((1.800, -0.250, 0.520), mv), view=[58, 18, 52, 20])
-    comp_.off = (-0.10, -0.20, 0.16)
+    comp_.off = (-0.10, -0.24, 0.16)
     man_ = DW.group('th_man', 'Supermanifold', 'manifold', DC.octovalve((1.800, 0.060, 0.520), mv))
-    man_.off = (-0.12, 0, 0.28)
-    pump_ = N(
-        'th_pump',
-        'Coolant pumps',
-        info='coolant_pump',
-        off=(-0.10, 0.24, 0.06),
-        ch=DC.coolant_pump(1.800, (0.240, 0.335), 0.500, mv, [(0.0, 0.0, 0.0), (0.0, 0.095, 0.0)]),
-        view=[60, 16, 52, 18],
-    )
+    man_.off = (-0.06, 0.04, 0.28)
+    p1, p2 = CL.pump('cp', CL.PUMPS['drive'], 'Motor coolant pump'), CL.pump('cq', CL.PUMPS['battery'], 'Battery coolant pump')
+    p1.off, p2.off = (0.16, -0.10, -0.06), (0.16, 0.12, -0.06)
     cc = (1.800 + D[0], 0.520 + D[2])
     TURNS.extend([['th_comp_sh', *cc, 1], ['th_comp_ob', cc[0] - DC.ORB, cc[1], 0, *cc, 1]])
-    pipes = pipe(
-        [(1.720, -0.316, 0.530), (1.675, -0.316, 0.530), (1.675, 0.02, 0.530), (1.672, 0.02, 0.57)], 0.0085, 12, 'mach_al', 0.025
-    ) + pipe([(1.720, -0.172, 0.530), (1.700, -0.172, 0.530), (1.700, -0.03, 0.55), (1.752, -0.03, 0.55)], 0.0070, 12, 'mach_al', 0.020)
+    lcc, acc = CL.exchangers()
     # cabin air intake, from the Blender file
     Q = BD.R['Front trunk and thermal system  /  Plenum']
     ple = BD.solid(BD.take(Q, np.ones(len(Q['T']), bool)), 0.002)
     return N(
         'thermal',
-        'Cooling and heat pump',
+        'Heat pump',
         info='thermal',
         ch=[
-            N('th_cond', 'Condenser', pack(c), off=o(0.42), info='condenser'),
-            N('th_rad', 'Radiator', pack(r), off=o(0.20), info='radiator'),
-            N('th_shroud', 'Fan shroud', pack(fs), off=(0, 0, 0), info='fan_shroud'),
-            N('th_fan', 'Fan', pack(fb), off=o(0.11), info='fan'),
+            N('th_rad', 'Radiator', pack(r), off=o(0.34), info='radiator'),
+            N('th_shroud', 'Fan shroud', pack(fs), off=o(0.10), info='fan_shroud'),
+            N('th_fan', 'Fan', pack(fb), off=o(0.21), info='fan'),
             comp_,
             man_,
-            N('th_chill', 'Chiller', mv(ch), off=(-0.36, 0, 0.16), info='chiller'),
-            pump_,
-            N('th_bot', 'Coolant bottle', mv(bt), off=(-0.10, 0.22, 0.36), info='coolant_bottle'),
-            N('th_pipe', 'Refrigerant pipes', mv(pipes), off=(-0.34, -0.18, 0.04), info='refrigerant'),
-            N('th_hose', 'Coolant hoses', h, off=(-0.10, 0, -0.16), info='hoses'),
-            N('th_ple', 'Cabin air intake', ple, off=(-0.20, 0, 0.52), info='air_intake'),
+            N('th_lcc', 'Liquid-cooled condenser', lcc, off=(-0.24, -0.10, 0.20), info='lcc'),
+            N('th_chill', 'Chiller', mv(ch), off=(-0.24, 0.14, 0.20), info='chiller'),
+            N('th_acc', 'Accumulator', acc, off=(-0.26, -0.22, 0.16), info='accumulator'),
+            p1,
+            p2,
+            N('th_bot', 'Coolant bottle', mv(bt), off=(-0.06, 0.26, 0.36), info='coolant_bottle'),
+            N('th_dis', 'Discharge line', CL.line('discharge'), off=(-0.12, -0.16, -0.02), info='line_discharge'),
+            N('th_suc', 'Suction line', CL.line('suction_a', 'suction_b'), off=(-0.34, -0.26, 0.02), info='line_suction'),
+            N('th_cab', 'Lines to the cabin', CL.line('hot', 'back', 'feed', 'cold'), off=(-0.40, 0, 0.30), info='line_cabin'),
+            N('th_hrad', 'Radiator hoses', CL.line('rad_out', 'drive_up', 'rad_in'), off=(0.16, 0, -0.14), info='hose_radiator'),
+            N('th_hbat', 'Battery hoses', CL.line('bat_in', 'bat_out', 'bat_up'), off=(-0.06, 0, -0.20), info='hose_battery'),
+            N('th_ple', 'Cabin air intake', ple, off=(-0.20, 0, 0.60), info='air_intake'),
         ],
     )
 
@@ -461,7 +389,7 @@ def liners():
 def subframe(front):
     """my subframes with the cross tube beside the motor moved out of its way"""
     if front:
-        m = UP.subframe_front(((1.180, -0.090, 0.182), (1.180, -0.150, 0.182))).move(-0.0125, 0, 0)
+        m = UP.subframe_front(((1.180, -0.150, 0.182), (1.180, -0.090, 0.182), (1.180, -0.040, 0.186), (1.180, 0.120, 0.156))).move(-0.0125, 0, 0)
         V = m.V
         k = (V[:, 0] < 1.235) * (1 - sm(0.27, 0.345, np.abs(V[:, 1]))) * (1 - sm(1.205, 1.235, V[:, 0]))
         V[:, 0] -= 0.024 * k

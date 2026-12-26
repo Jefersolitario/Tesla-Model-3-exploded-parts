@@ -135,11 +135,12 @@ const XFORM = /* glsl */`
 uniform highp sampler2D uPart;
 vec3 oct(vec2 e){vec3 v=vec3(e,1.-abs(e.x)-abs(e.y));if(v.z<0.)v.xy=(1.-abs(v.yx))*vec2(v.x>=0.?1.:-1.,v.y>=0.?1.:-1.);return normalize(v);}
 vec3 qrot(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-struct Xf{vec3 p;vec3 n;float fade;float hi;float cut;};
+struct Xf{vec3 p;vec3 n;float fade;float hi;float cut;vec4 tint;};
 Xf part(vec3 pos,vec2 en,float pid){
   int i=int(pid+.5);
   vec4 a=texelFetch(uPart,ivec2(i,0),0),q=texelFetch(uPart,ivec2(i,1),0),b=texelFetch(uPart,ivec2(i,2),0);
-  Xf r;r.p=qrot(q,pos-b.xyz)+b.xyz+a.xyz;r.n=qrot(q,oct(en));r.fade=a.w;r.hi=b.w;r.cut=0.;
+  Xf r;r.p=qrot(q,pos-b.xyz)+b.xyz+a.xyz;r.n=qrot(q,oct(en));r.fade=a.w;r.hi=b.w;r.cut=0.;r.tint=vec4(0.);
+  if(r.hi>7.){r.hi-=8.;r.tint=texelFetch(uPart,ivec2(i,6),0);}
   if(r.hi>3.){r.hi-=4.;r.cut=1.;}
   if(r.hi>1.5){                    // held at both ends: one end follows one body, the other end another
     r.hi-=2.;vec4 c=texelFetch(uPart,ivec2(i,3),0),d=texelFetch(uPart,ivec2(i,4),0),n=texelFetch(uPart,ivec2(i,5),0);
@@ -210,9 +211,9 @@ const PMREM_GLSL = /* glsl */`
 const VS_MAIN = COMMON + XFORM + /* glsl */`
 in vec3 position;in vec2 aN;in vec2 aP;in float aD;
 uniform mat4 uVP;uniform sampler2D uIrr;uniform vec4 uMA[NM],uMB[NM],uMC[NM];
-out vec3 vP,vN,vL,vLN,vE;flat out vec4 vA,vB,vC;out float vFade;flat out float vHi;flat out float vCut;
+out vec3 vP,vN,vL,vLN,vE;flat out vec4 vA,vB,vC;out float vFade;flat out float vHi;flat out float vCut;flat out vec4 vTint;
 void main(){
-  Xf x=part(position,aN,aP.x);vCut=x.cut;
+  Xf x=part(position,aN,aP.x);vCut=x.cut;vTint=x.tint;
   vP=x.p;vN=x.n;vL=position;vLN=oct(aN);vFade=x.fade;vHi=x.hi;
   int m=int(aP.y+.5);vA=uMA[m];vB=uMB[m];vC=uMC[m];
   int dv=int(aD+.5);vE=texelFetch(uIrr,ivec2(dv%${VW},dv/${VW}),0).rgb;
@@ -221,7 +222,7 @@ void main(){
 
 const FS_LIB = COMMON + STUDIO + SHADOW + BACK + /* glsl */`
 __PMREM__
-in vec3 vP,vN,vL,vLN,vE;flat in vec4 vA,vB,vC;in float vFade;flat in float vHi;flat in float vCut;uniform float uCutY;
+in vec3 vP,vN,vL,vLN,vE;flat in vec4 vA,vB,vC;in float vFade;flat in float vHi;flat in float vCut;flat in vec4 vTint;uniform float uCutY;
 uniform vec3 uEye;uniform vec3 uSH[9];uniform float uStill,uSeed,uLamp,uTime;uniform sampler2D uEnv;uniform sampler2DArray uTex;uniform sampler2D uScreen,uPcb;
 uniform vec3 uHiC;
 out vec4 oC;
@@ -324,6 +325,7 @@ void main(){
     if(kind==4){vec3 g=texture(uScreen,vec2(.5-(vL.y)/uScr.x,(vL.z-uScr.y)/uScr.z)).rgb;col+=g*1.15*step(.25,-vLN.x*sign(1.));}
 #endif
   }
+  if(vTint.a>0.)col=mix(col,vTint.rgb*(.34+.95*clamp(dot(col,vec3(.4)),0.,1.)),vTint.a);      // colored by temperature, with the light left in
   col=mix(col,uHiC*(.35+1.4*pow(1.-max(dot(Ng,V),0.),2.2)),vHi*.55);
 #ifdef CHEAP
   col=min(col,vec3(2.6));
@@ -356,8 +358,8 @@ in vec3 position;in vec2 aN;in vec2 aP;uniform mat4 uVP;uniform vec4 uMA[NM];out
 void main(){Xf x=part(position,aN,aP.x);vP=x.p;vN=x.n;vC=uMA[int(aP.y+.5)].rgb;gl_Position=uVP*vec4(x.p,1.);}`;
 const FS_GHOST = COMMON + /* glsl */`
 in vec3 vP,vN;flat in vec3 vC;uniform vec3 uEye;uniform float uGhost;uniform vec3 uGhC;out vec4 oC;
-void main(){vec3 V=normalize(uEye-vP);float nv=abs(dot(normalize(vN),V)),e=pow(1.-nv,2.6);
-  vec3 c=mix(vC*1.3+.04,uGhC,.30+.45*e);float a=(.022+.66*e)*uGhost;oC=vec4(c*a,a);}`;
+void main(){vec3 V=normalize(uEye-vP);float nv=abs(dot(normalize(vN),V)),e=pow(1.-nv,4.);
+  vec3 c=mix(vC*1.3+.04,uGhC,.36+.44*e);float a=(.010+.66*e)*uGhost;oC=vec4(c*a,a);}`;
 
 const VS_DEPTH = COMMON + XFORM + /* glsl */`
 in vec3 position;in vec2 aN;in vec2 aP;uniform mat4 uVP;uniform float uCut;out float vY;flat out float vCut;
@@ -538,9 +540,9 @@ export class Engine {
     this.geo = [mk(new Uint32Array(ti[0])), mk(new Uint32Array(ti[1]))];
     this.vgeo = mk(new Uint32Array(tv));
     // per-part state: offset+fade, quaternion, pivot+highlight, and for parts held at both ends the other pose and where it takes over
-    const np = leaves.length; this.np = np; this.pd = new Float32Array(np * 4 * 6);
+    const np = leaves.length; this.np = np; this.pd = new Float32Array(np * 4 * 7);
     for (let i = 0; i < np; i++) { this.pd[i * 4 + 3] = 1; this.pd[(np + i) * 4 + 3] = 1; }
-    this.pt = new THREE.DataTexture(this.pd, np, 6, THREE.RGBAFormat, THREE.FloatType); this.pt.needsUpdate = true;
+    this.pt = new THREE.DataTexture(this.pd, np, 7, THREE.RGBAFormat, THREE.FloatType); this.pt.needsUpdate = true;
     this.stats = { verts: tv, tris: (ti[0] + ti[1]) / 3, parts: np };
     this.setup();
   }
@@ -648,6 +650,7 @@ export class Engine {
     g.index.clearUpdateRanges(); g.index.addUpdateRange(0, w); g.index.needsUpdate = true; g.setDrawRange(0, w);
   }
   setPart(i, x, y, z, fade, hi, q, pv) { const d = this.pd, n = this.np, a = i * 4, b = (n + i) * 4, c = (2 * n + i) * 4; d[a] = x; d[a + 1] = y; d[a + 2] = z; d[a + 3] = fade; if (q) { d[b] = q[0]; d[b + 1] = q[1]; d[b + 2] = q[2]; d[b + 3] = q[3]; } if (pv) { d[c] = pv[0]; d[c + 1] = pv[1]; d[c + 2] = pv[2]; } d[c + 3] = hi; }
+  tint(i, c) { this.pd.set(c, (6 * this.np + i) * 4); }
   /* the far end follows another body: pose (quaternion, shift) and the plane where the blend starts, with its length built in */
   bend(i, q, t, n, w) { const d = this.pd, m = this.np; let o = (3 * m + i) * 4; d[o] = t[0]; d[o + 1] = t[1]; d[o + 2] = t[2]; o = (4 * m + i) * 4; d[o] = q[0]; d[o + 1] = q[1]; d[o + 2] = q[2]; d[o + 3] = q[3]; o = (5 * m + i) * 4; d[o] = n[0]; d[o + 1] = n[1]; d[o + 2] = n[2]; d[o + 3] = w; }
   commit() { this.pt.needsUpdate = true; }

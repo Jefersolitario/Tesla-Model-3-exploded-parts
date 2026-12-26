@@ -84,9 +84,9 @@ uniform vec2 uMg[4],uOu[${outer.length}],uIn[${inner.length}],uMn,uMc;
 vec3 lin(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));}
 // the picture is tone mapped afterwards; this undoes that, so the colours match the legend
 vec3 shown(vec3 d){d=min(d,vec3(.76));float m=min(d.r,min(d.g,d.b));return d+(m<.04?.4*sqrt(m)-m:.04);}
-vec3 ramp(float t){                  // flux density, 0 to 2.2 T: cold colours until the steel begins to saturate at about 1.5 T
-  const vec3 c0=vec3(.055,.075,.20),c1=vec3(.12,.25,.66),c2=vec3(.10,.56,.72),c3=vec3(.45,.79,.42),c4=vec3(.98,.80,.20),c5=vec3(.95,.38,.10),c6=vec3(.72,.05,.09);
-  return t<.25?mix(c0,c1,t/.25):t<.6?mix(c1,c2,(t-.25)/.35):t<1.05?mix(c2,c3,(t-.6)/.45):t<1.5?mix(c3,c4,(t-1.05)/.45):t<1.85?mix(c4,c5,(t-1.5)/.35):mix(c5,c6,clamp((t-1.85)/.35,0.,1.));}
+vec3 ramp(float t){                  // flux density, 0 to 2.2 T: blue getting lighter, and orange to red where the steel begins to saturate, above 1.5 T
+  const vec3 c0=vec3(.045,.07,.18),c1=vec3(.075,.20,.50),c2=vec3(.12,.41,.80),c3=vec3(.42,.70,.95),c4=vec3(.93,.93,.90),c5=vec3(.98,.62,.20),c6=vec3(.86,.22,.06),c7=vec3(.58,.04,.05);
+  return t<.35?mix(c0,c1,t/.35):t<.75?mix(c1,c2,(t-.35)/.40):t<1.15?mix(c2,c3,(t-.75)/.40):t<1.48?mix(c3,c4,(t-1.15)/.33):t<1.68?mix(c4,c5,(t-1.48)/.20):t<1.95?mix(c5,c6,(t-1.68)/.27):mix(c6,c7,clamp((t-1.95)/.25,0.,1.));}
 vec3 twoway(float t){                // electric field: orange away from you, blue towards you, dark where there is none
   const vec3 z=vec3(.085,.09,.115);float a=clamp(abs(t),0.,1.);vec3 h=t>0.?vec3(.95,.45,.08):vec3(.10,.46,.92),l=t>0.?vec3(1.,.83,.52):vec3(.66,.86,1.);
   return a<.62?mix(z,h,a/.62):mix(h,l,(a-.62)/.38);}
@@ -137,7 +137,8 @@ void main(){
   edge=min(edge,RSO-r);
   // flux lines: A is the same all along one. |B| is the slope of A, so this gives every line the same width on the screen
   if(r>RRI+.0004){const float step_=.0024;float a=F.x/step_,d=abs(a-floor(a)-.5)*step_/max(B,.035),w=max(px*.55,.00010);float l=clamp(.5+(w-d)/px,0.,1.)*smoothstep(.02,.10,B);
-    float over=mg<0.?.75:1.;col=uMode<.5?mix(col,vec3(1.),l*.80*over*(1.-.75*cu)):mix(col,vec3(1.),l*.20*(1.-cu));}
+    float over=mg<0.?.75:1.;float bright=dot(col,vec3(.3,.55,.15));vec3 ink=mix(vec3(1.),vec3(.03,.07,.20),smoothstep(.52,.68,bright));      // white on dark, dark on light
+    col=uMode<.5?mix(col,ink,l*.80*over*(1.-.75*cu)):mix(col,vec3(1.),l*.20*(1.-cu));}
   float lw=max(px*.5,.00008);col=mix(col,vec3(.02,.02,.03),clamp(.5+(lw-edge)/px,0.,1.)*.80);
   oC=vec4(shown(lin(clamp(col,0.,1.))),1.);
 }` });
@@ -146,4 +147,4 @@ void main(){
   show(off) { const k = this.k; k.uTh.value = this.th; k.uTurn.value = this.turn; k.uI.value.set(...this.i); this.at.set(this.home[0] + off[0], this.home[1] + off[1], this.home[2] + off[2]); }
 }
 /* the colours of the two legends, as CSS */
-export const RAMP = { b: 'linear-gradient(90deg,#0e1333,#1f40a8 11.4%,#1a8fb8 27.3%,#73c96b 47.7%,#facc33 68.2%,#f2611a 84.1%,#b80d17)', e: 'linear-gradient(90deg,#a8dbff,#1a75eb 19%,#16171d 50%,#f27314 81%,#ffd485)' };
+export const RAMP = { b: 'linear-gradient(90deg,#0b122e,#133380 15.9%,#1f69cc 34.1%,#6bb3f2 52.3%,#ededE6 67.3%,#fa9e33 76.4%,#db380f 88.6%,#940a0d)', e: 'linear-gradient(90deg,#a8dbff,#1a75eb 19%,#16171d 50%,#f27314 81%,#ffd485)' };

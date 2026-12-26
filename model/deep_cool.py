@@ -133,21 +133,22 @@ def octovalve(c, mv):
     bx, by, bz = c
     at = lambda m: mv(m.move(bx, by, bz))
     z = lambda p, n, m, cr=34: lathe(p, n, m, 'z', cr)
-    up = sd_box((0, 0, 0.026), (0.050, 0.120, 0.026), 0.008).union(sd_cyl((0, 0, 0.04), (0, 0, 0.0560), 0.0440, 0.003), 0.008)
-    lo = sd_box((0, 0, -0.028), (0.049, 0.118, 0.0235), 0.008)
-    for y, zz in ((-0.09, 0.018), (-0.045, 0.024), (0, 0.018), (0.045, 0.024), (0.09, 0.018)):
-        up = up.union(sd_cyl((0.03, y, zz), (0.072, y, zz), 0.0140, 0.002), 0.006).cut(
-            sd_cyl((0.05, y, zz), (0.09, y, zz), 0.0095, 0.001), 0.001
-        )
+    # both blocks reach past the valve to the liquid-cooled condenser; hoses plug in from below and from the left, lines from the top
+    up = sd_box((0, -0.0425, 0.026), (0.050, 0.1625, 0.026), 0.008).union(sd_cyl((0, 0, 0.04), (0, 0, 0.0560), 0.0440, 0.003), 0.008)
+    lo = sd_box((-0.030, -0.0425, -0.028), (0.036, 0.1605, 0.0235), 0.008)
+    for y in (-0.071, 0.095, -0.028, 0.064):
+        up = up.union(sd_cyl((0.028, y, 0.010), (0.028, y, -0.012), 0.0165, 0.002), 0.004)
+    for px in (0.023, -0.031):
+        up = up.union(sd_cyl((px, 0.105, 0.024), (px, 0.134, 0.024), 0.0140, 0.002), 0.004)
+    for px, y, pr in ((-0.020, -0.193, 0.0125), (-0.040, -0.169, 0.0095), (-0.020, -0.145, 0.0095), (-0.040, -0.121, 0.0140)):
+        up = up.union(sd_cyl((px, y, 0.045), (px, y, 0.0575), pr, 0.0015), 0.003)
     for k in range(8):
         a = np.radians(45 * k + 22.5)
         up = up.cut(
             sd_cyl((0.0270 * np.cos(a), 0.0270 * np.sin(a), 0.035), (0.0270 * np.cos(a), 0.0270 * np.sin(a), 0.07), 0.0072, 0.0008), 0.0008
         )
-    for y in (-0.070, 0.010, 0.080):
-        lo = lo.union(sd_cyl((-0.03, y, -0.026), (-0.066, y, -0.026), 0.0110, 0.002), 0.005).cut(
-            sd_cyl((-0.05, y, -0.026), (-0.08, y, -0.026), 0.0070, 0.0008), 0.0008
-        )
+    for y, z_, pr in ((-0.152, -0.036, 0.0130), (-0.182, -0.032, 0.0105)):
+        lo = lo.union(sd_cyl((-0.03, y, z_), (-0.0665, y, z_), pr, 0.002), 0.004)
     up = up.mesh(0.0030, 'plastic_black', target=8000)
     lo = lo.mesh(0.0036, 'mach_al', target=4200)
     exv = M()

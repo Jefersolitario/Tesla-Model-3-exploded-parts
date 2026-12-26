@@ -1,7 +1,7 @@
 // What each part does, in plain words. Keys match the "d" field in car.json.
 export const JUMP = [
   ['dur', 'Rear motor'], ['batt', 'Battery'], ['wheel_fl', 'Wheel and brake'], ['fsus_l', 'Suspension'], ['cabin', 'Cabin'], ['biw', 'Body frame'],
-  ['df_l', 'Door'], ['head_l', 'Headlight'], ['thermal', 'Cooling'], ['comp', 'Computer'], ['duf', 'Front motor'], ['bump_f', 'Front bumper'], ['tail_l', 'Taillights'], ['port', 'Charge port'],
+  ['df_l', 'Door'], ['head_l', 'Headlight'], ['thermal', 'Heat pump'], ['comp', 'Computer'], ['duf', 'Front motor'], ['bump_f', 'Front bumper'], ['tail_l', 'Taillights'], ['port', 'Charge port'],
 ];
 export const INFO = {
   car: 'Battery in the floor, one motor per axle, cooling and heat pump in the nose. Slide to take it apart, or tap any part to open it.',
@@ -79,8 +79,23 @@ export const INFO = {
   sw_rim: 'Rim and center pad. The pad splits along hidden seams when the airbag fires.',
   sw_spokes: 'Buttons and scroll wheels for sound and driver assistance. On the 2024 car the turn signals are buttons here too.',
   airbag: 'A folded bag and a gas generator. It fills in a few hundredths of a second.',
-  column: 'Links the wheel to the steering rack. It telescopes, so it collapses instead of pushing toward you in a crash.',
-  hvac: 'Fan, filter, heater and cooling core in one box. It feeds the dashboard vents.',
+  column: 'The fixed cover and bracket under the dashboard. The column shaft turns inside it. It telescopes, so it collapses instead of pushing toward you in a crash.',
+  st_inner: 'Runs from the steering wheel through the column cover and ends in a fork.',
+  st_cross: 'Four pins at right angles, each in its own needle bearing.',
+  st_mid: 'Passes through the firewall beside the front motor. Its two halves slide into each other.',
+  st_seal: 'Rubber boot where the shaft passes from the cabin to the front compartment.',
+  st_middle: 'Two forks back to back. It splits a 49 degree bend into two equal halves.',
+  st_out: 'Clamped on the top of the pinion.',
+  hvac: 'Fan, filter, evaporator and cabin condenser in one case behind the dashboard.',
+  hv_case: 'Two plastic shells that lead the air past the exchangers and on to the vents.',
+  hv_filter: 'Pleated paper above the fan.',
+  hv_wheel: 'A cage of 43 short blades. It draws air in from above and throws it out sideways.',
+  hv_motor: 'Electric motor for the fan, cooled by the air it moves.',
+  hv_evap: 'Refrigerant boils inside its flat tubes. Thin fins between them touch the cabin air.',
+  hv_valve: 'Lets liquid refrigerant into the evaporator through a narrow gap that a small motor adjusts.',
+  hv_cond: 'In winter, hot refrigerant from the compressor flows through it and turns liquid.',
+  hv_flap: 'A flap on a shaft, turned by a small motor.',
+  hv_block: 'Rubber block around the four refrigerant pipes in the firewall.',
   cross_beam: 'A metal tube from side to side. The dashboard, screen and steering column hang from it.',
   console: 'Storage, cup holders and phone chargers between the seats.',
   pedals: 'Accelerator and brake only. Lifting off the accelerator already slows the car and charges the battery.',
@@ -205,8 +220,15 @@ export const INFO = {
   charge_flap: 'Part of the taillight. A small motor opens and closes it.',
   charge_socket: 'The upper pins are for AC charging. The two large ones below are for fast DC charging.',
   thermal: 'One system heats and cools the battery, the motors and the cabin. A heat pump moves heat to where it is useful.',
-  condenser: 'Gives off heat from the refrigerant to the outside air.',
-  radiator: 'Cools the coolant that comes back from the motors and battery.',
+  radiator: 'Passes heat between the coolant and the outside air. In a car with a heat pump it is alone up here: there is no refrigerant condenser in the nose.',
+  lcc: 'Hot refrigerant turns liquid here and gives its heat to coolant, which carries it to the radiator. It is bolted to the supermanifold.',
+  accumulator: 'Holds back liquid refrigerant, so the compressor only gets gas.',
+  line_discharge: 'Short pipe for hot, compressed gas, from the compressor to the manifold.',
+  line_suction: 'Brings cold, low-pressure gas back to the compressor by way of the accumulator.',
+  line_cabin: 'Four pipes through the firewall: one pair for the cabin condenser, one pair for the evaporator.',
+  hose_radiator: 'Coolant from the radiator to the motor pump, and back from the manifold to the radiator.',
+  hose_battery: 'One hose feeds coolant into the battery, the other brings it back to the battery pump.',
+  coolant_pipes: 'They run along the left sill to the rear motor and back, with the front motor on the way.',
   fan_shroud: 'Makes the fan pull air through the whole radiator, not just the middle.',
   fan: 'Pulls air through when the car is slow or charging fast.',
   compressor: 'Electric pump for the refrigerant. It cools the cabin, and with the valves switched the same circuit heats it.',
@@ -234,7 +256,7 @@ export const INFO = {
   oct_board: 'Checks the rotor’s position and drives the motor.',
   oct_cover: 'Closes the valve. Four screws hold it on the manifold.',
   chiller: 'Here cold refrigerant cools the battery’s coolant.',
-  coolant_pump: 'Two electric pumps, one for each coolant loop.',
+  coolant_pump: 'An electric pump under the manifold. Its magnet rotor runs inside the coolant.',
   cp_housing: 'A spiral that widens toward the outlet. It slows the coolant down and turns its speed into pressure.',
   cp_impeller: 'Curved blades that fling the coolant outward.',
   cp_rotor: 'Magnets that run wet, inside the coolant. No shaft comes out, so there is no shaft seal to leak.',
@@ -244,9 +266,7 @@ export const INFO = {
   cp_board: 'Drives the coils at the speed the car asks for.',
   cp_cap: 'Closes the dry side, with the motor’s electronics inside.',
   coolant_bottle: 'Holds spare coolant and gives it room to expand as it warms.',
-  refrigerant: 'Metal pipes, because the refrigerant is under high pressure.',
   air_intake: 'Takes in fresh air below the windshield and leads it to the climate unit.',
-  hoses: 'Carry coolant between the radiator, the valves and the battery.',
 
   wheel_f: 'Tire, rim, brake and hub. At the front the whole set also turns with the steering.',
   wheel_r: 'Tire, rim, brake and hub. This set drives the car, and it also holds the electric parking brake.',
@@ -368,4 +388,5 @@ export const TYPICAL = new Set(`jacket ct_shell ct_fixed ct_moving ct_spring ct_
  cp_housing cp_impeller cp_rotor cp_oring cp_can cp_stator cp_board cp_cap tire_cap tire_belt2 tire_belt1 tire_ply tire_bead tire_liner
  cal_pins cal_pipe pad_shim epb epb_nut epb_thrust epb_spindle epb_cover epb_pinion epb_gear epb_motor epb_sun epb_planets epb_ring epb_carrier
  wb_outer wb_balls wb_cage wb_inner wb_seals wb_encoder dmp_bump dmp_guide dmp_rod dmp_piston dmp_inner dmp_foot dmp_outer dmp_dust
- rk_bar rk_nut rk_balls rk_bearing rk_belt rk_small rk_pinion rk_sensor rk_yoke`.split(/\s+/));
+ st_inner st_cross st_mid st_seal st_middle st_out accumulator line_discharge line_suction line_cabin hose_radiator hose_battery coolant_pipes
+ hv_case hv_filter hv_wheel hv_motor hv_evap hv_valve hv_cond hv_flap hv_block rk_bar rk_nut rk_balls rk_bearing rk_belt rk_small rk_pinion rk_sensor rk_yoke`.split(/\s+/));

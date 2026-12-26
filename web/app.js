@@ -8,11 +8,12 @@ import { Play } from './play.js';
 
 const $ = (i) => document.getElementById(i), rad = Math.PI / 180, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const canvas = $('view'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, touch = matchMedia('(pointer:coarse)').matches;
-const BYTES = 9606496;                              // size of the geometry file, for the progress bar
+const BYTES = 9856340;                              // size of the geometry file, for the progress bar
 const fail = (t) => { $('msg').textContent = t; $('bar').parentNode.hidden = true; };
 
+const NEW = new URL(import.meta.url).search;       // the ?v= of this file: the data is asked for with the same number
 async function get(url, onBytes) {
-  const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
+  const r = await fetch(url + NEW); if (!r.ok) throw new Error(url + ' ' + r.status);
   if (!r.body || !onBytes) return new Uint8Array(await r.arrayBuffer());
   const rd = r.body.getReader(), parts = []; let n = 0;
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; onBytes(n); }
@@ -139,7 +140,7 @@ function start(e, man, table) {
   /* ------------------------------------------------ play: the parts come together and run */
   const play = new Play({ e, a, man, table, id, show, goalOpen, get, unpack, gunzip, $, focus: () => focus, inSight, wide: () => W >= H,
     aim: (az, el) => { T.az = near360(az, C.az); T.el = el; zoom = 1; pan = [0, 0, 0]; openRate = 4.2; rate = calm ? 60 : 2.6; },
-    arrived: () => ['car', 'dur', 'dur_sta', 'dur_rot'].every(s => open[id(s)] < .004),
+    safe: () => safe, arrived: () => ['car', 'dur', 'dur_sta', 'dur_rot', 'thermal', 'cabin', 'hvac', 'th_comp', 'th_man', 'th_oct'].every(s => open[id(s)] < .004),
     page: () => { sel = -1; ui(); layout(); }, back: () => { sel = -1; const keep = new Set(a.path(focus)); N.forEach((n, j) => { show[j] = n.p >= 0 && keep.has(n.p) && !keep.has(j) && n.p !== focus ? 0 : 1; }); if (focus) { const v = bestView(focus); T.az = near360(v.az, C.az); T.el = v.el; } else { T.az = near360(goalOpen[0] > .3 ? 38 : 36, C.az); T.el = goalOpen[0] > .3 ? 15 : 9; } openRate = 3.4; rate = calm ? 60 : 2.6; ui(); layout(); } });
   addEventListener('keydown', (k) => {
     if (k.key === 'Escape') { if (asker) hush(true); else if (popUp()) pop(null); else if (sel >= 0) { sel = -1; ui(); } else if (focus) go(N[focus].p); }
@@ -255,7 +256,7 @@ function start(e, man, table) {
   /* ------------------------------------------------ sizes */
   let scale = touch ? 1.25 : 1; const dpr = () => window.devicePixelRatio || 1;
   function layout() {
-    hush(); W = innerWidth; H = innerHeight; const p = $('panel').getBoundingClientRect(), top = Math.min(96, document.querySelector('header').getBoundingClientRect().bottom), side = p.width < W * .7, k = $('key').offsetHeight;
+    hush(); W = innerWidth; H = innerHeight; const p = $('panel').getBoundingClientRect(), top = Math.min(96, document.querySelector('header').getBoundingClientRect().bottom), side = p.width < W * .7, k = $('key').classList.contains('top') ? 0 : $('key').offsetHeight;
     const x0 = side ? p.right + 12 : 12, x1 = W - 12, y0 = top, y1 = side ? H - 18 : p.top - (k ? k + 16 : 8); safe = { x0, x1, y0: top, y1, cx: (x0 + x1) / W - 1, cy: 1 - (y0 + y1) / H, hx: (x1 - x0) / W, hy: Math.max(.2, (y1 - y0) / H), px0: p.left, py0: p.top, px1: p.right, py1: p.bottom };
     const asp = (x1 - x0) / (y1 - y0); a.k = asp < 1 ? [.62, .66, 1.22] : [1, 1, 1];
     cam.fov = W < H ? 32 : 28; cam.aspect = W / H; cam.updateProjectionMatrix(); cam.projectionMatrix.elements[8] = -safe.cx; cam.projectionMatrix.elements[9] = -safe.cy;

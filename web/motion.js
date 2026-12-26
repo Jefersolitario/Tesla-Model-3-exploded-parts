@@ -23,7 +23,7 @@ const flip = (T) => [-T[0], T[1], -T[2], T[3], T[4], -T[5], T[6]];              
 const Y = [0, 1, 0];
 
 export class Motion {
-  constructor(assembly, table, spins) {
+  constructor(assembly, table, spins, axles = []) {
     this.a = assembly; this.t = table; const v = (o) => o; this.F = v(table.F); this.R = v(table.R);
     this.n = assembly.e.leaves.length; this.pose = Array(this.n).fill(I); this.bend = new Map(); this.rules = []; this.free = [];
     const own = Array(this.n).fill(false), id = (s) => assembly.id(s), leaves = (names) => names.flatMap(s => { const i = id(s); return i < 0 ? [] : assembly.under[i]; });
@@ -42,12 +42,14 @@ export class Motion {
       body('up_' + r, 'rs_knuckle_' + s, 'rs_kb_' + s); body('uf_' + r, 'rs_uf_' + s); body('ur_' + r, 'rs_ur_' + s); body('lf_' + r, s === 'l' ? 'rs_lf_l' : 'rs_rf_r'); body('toe_' + r, 'rs_toe_' + s); body('sl_' + r, 'rs_sl_' + s); body('spring_' + r, 'rs_spring_' + s);
       body('dtop_' + r, 'rs_dmp_mt_' + s, 'rs_dmp_bump_' + s, 'rs_dmp_rod_' + s, 'rs_dmp_pis_' + s, 'rs_dmp_dust_' + s); body('dlow_' + r, 'rs_damper_' + s);
     }
-    body('bar', 'rk_bar'); body('pin', 'rk_pin'); body('nut', 'rk_nut'); body('balls', 'rk_bal'); body('small', 'rk_sm'); body('bootl', 'rk_bl'); body('bootr', 'rk_br'); body('column', 'sw_wheel', 'sw_keys', 'sw_col', 'sw_air');
+    body('bar', 'rk_bar'); body('pin', 'rk_pin'); body('nut', 'rk_nut'); body('balls', 'rk_bal'); body('small', 'rk_sm'); body('bootl', 'rk_bl'); body('bootr', 'rk_br'); body('column', 'sw_wheel', 'sw_keys', 'sw_air', 'sw_in'); for (const k of ['x1', 'mid', 'x2', 'cy', 'x3', 'out']) body(k, 'sw_' + k);
     // everything else that turns about a shaft of its own: motors, gears, pumps (the list comes from the model)
     this.spins = spins.map(([s, x, z, r, ox, oz, or, only]) => ({ L: leaves([s]).filter(k => only || !own[k]), x, z, r, ox, oz, or, only, on: s.startsWith('dur') ? 'rear' : s.startsWith('duf') ? 'front' : s.startsWith('th_') ? 'comp' : 'epb' })).filter(q => q.L.length);
     this.spins.forEach(q => q.L.forEach(k => { own[k] = true; }));
+    this.axles = axles.map(([names, c, u, on]) => ({ L: leaves(names), c, u, on })); this.axles.forEach(q => q.L.forEach(k => { own[k] = true; }));
+    for (const f of ['top', 'mid', 'low']) body('flap_' + f, 'hv_f_' + f);
     this.moves = own;
-    this.s = { rack: 0, h: { fl: 0, fr: 0, rl: 0, rr: 0 }, turn: { fl: 0, fr: 0, rl: 0, rr: 0 }, rear: 0, front: 0, comp: 0, epb: 0 };
+    this.s = { rack: 0, h: { fl: 0, fr: 0, rl: 0, rr: 0 }, turn: { fl: 0, fr: 0, rl: 0, rr: 0 }, rear: 0, front: 0, comp: 0, epb: 0, fan: 0, blower: 0, drive: 0, battery: 0, vents: 0, floor: 0 };
     this.solve();
   }
   /* the upright at a rack travel and wheel height: straight lines between the solved positions */
@@ -79,16 +81,28 @@ export class Motion {
       }
     }
     // ---- steering: rack, pinion, ball nut, belt wheel, steering wheel
-    const r = s.rack, X = F.RA[0], Z = F.RA[2], nut = TAU * r / .007, step = TAU / 16, m = ((nut / 2) % step + step) % step, pd = unit([-.020, .015, .128]); this.wheel = TAU * r / t.pin;
-    this.put('bar', [0, 0, 0, 1, 0, r, 0]); this.put('pin', spin(pd, this.wheel, [X - .0202, .118, Z])); this.put('nut', spin(Y, nut, [X, 0, Z])); this.put('small', spin(Y, nut * 64 / 26, [1.6315, 0, .3035]));
+    const r = s.rack, X = F.RA[0], Z = F.RA[2], nut = TAU * r / .007, step = TAU / 16, m = ((nut / 2) % step + step) % step, S = t.shaft; this.wheel = TAU * r / t.pin;
+    this.put('bar', [0, 0, 0, 1, 0, r, 0]); this.put('pin', spin(S.pd, this.wheel, S.p0)); this.put('nut', spin(Y, nut, [X, 0, Z])); this.put('small', spin(Y, nut * 64 / 26, [1.6315, 0, .3035]));
     { const T = spin(Y, nut - m, [X, 0, Z]); T[5] += .007 * m / TAU; this.put('balls', T); }      // each ball rolls at half the nut's speed; one ball spacing later the picture is the same
-    this.put('column', spin([-.94205, 0, .33550], this.wheel, [.362, .3752, .8477]));
+    this.column(S);
+    // ---- fan, blower and coolant pumps, and the flaps that send the cabin air to the vents or to the floor
+    for (const q of this.axles) { const T = spin(q.u, s[q.on], q.c); for (const k of q.L) this.pose[k] = T; }
+    this.put('flap_mid', spin(Y, -s.vents * 1.15, [.794, 0, .720])); this.put('flap_low', spin(Y, s.floor * 1.25, [.800, 0, .520]));
     // ---- everything on shafts of its own
     for (const q of this.spins) {
       if (q.only && !this.opened?.has(q.only)) continue;      // the parking brake's gears only turn when they are on stage; otherwise they ride along with the caliper
       const a = s[q.on], T = spin(Y, a * q.r, [q.x, 0, q.z]); if (q.or) { const g = a * q.or, dx = q.x - q.ox, dz = q.z - q.oz; T[4] += cos(g) * dx + sin(g) * dz - dx; T[6] += cos(g) * dz - sin(g) * dx - dz; }
       for (const k of q.L) this.pose[k] = T;
     }
+  }
+  /* down the steering shaft: each joint's cross stays square to both of its forks, and that alone decides how far the next shaft turns */
+  column(S) {
+    const angle = (ax, ref, now) => Math.atan2(dot(now, cross(ax, ref)), dot(now, ref)), next = (ax, arm) => unit(cross(ax, arm)), frame = (a, b) => { const c = cross(a, b); return [a, b, c]; };
+    const turned = (A, B) => { const m = [0, 1, 2].map(i => [0, 1, 2].map(j => B[0][i] * A[0][j] + B[1][i] * A[1][j] + B[2][i] * A[2][j])), w = Math.sqrt(Math.max(0, 1 + m[0][0] + m[1][1] + m[2][2])) / 2; if (w > .05) return [(m[2][1] - m[1][2]) / 4 / w, (m[0][2] - m[2][0]) / 4 / w, (m[1][0] - m[0][1]) / 4 / w, w];
+      const i = m[0][0] > m[1][1] && m[0][0] > m[2][2] ? 0 : m[1][1] > m[2][2] ? 1 : 2, j = (i + 1) % 3, k = (i + 2) % 3, r = Math.sqrt(Math.max(0, 1 + m[i][i] - m[j][j] - m[k][k])), q = [0, 0, 0, (m[k][j] - m[j][k]) / 2 / r]; q[i] = r / 2; q[j] = (m[j][i] + m[i][j]) / 2 / r; q[k] = (m[k][i] + m[i][k]) / 2 / r; return q; };       // the turn from one set of three axes to another
+    const u = turnV(axisQ(S.dc, -this.wheel), S.u), v = next(S.b, u), a = angle(S.b, S.v, v), w = turnV(axisQ(S.b, a), S.w), c = next(S.m, w), b = angle(S.m, S.c, c), r = next(S.q, c), d = angle(S.q, S.r, r);
+    this.put('column', spin(S.dc, -this.wheel, S.col)); this.put('mid', spin(S.b, a, S.j1)); this.put('cy', spin(S.m, b, S.j2)); this.put('out', spin(S.q, d, S.j3)); this.uneven = ((-d - this.wheel) % TAU + 3 * Math.PI) % TAU - Math.PI;
+    this.put('x1', about(turned(frame(S.u, S.v), frame(u, v)), S.j1, S.j1)); this.put('x2', about(turned(frame(S.w, S.c), frame(w, c)), S.j2, S.j2)); this.put('x3', about(turned(frame(S.c, S.r), frame(c, r)), S.j3, S.j3));
   }
   /* lower end moves with the arm, upper end tilts in its rubber mount, the spring stretches in between */
   damper(w, lo, hi, now, from, over, side, seat) {

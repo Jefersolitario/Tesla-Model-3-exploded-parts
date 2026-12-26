@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Model 3, taken apart</title>
-<meta name="claude:search" content="Study model: interactive 3D exploded view of a red dual-motor Tesla Model 3 in a photo studio. Slide to pull the car apart, tap any section such as the rear motor, battery, wheel, suspension or door to open it further, down to gears, magnets, windings, caliper pistons, CV joints, damper valves, the steering rack, the scroll compressor, the Octovalve and a single battery cell. Each part has a short plain-language explanation with checked figures, and typical layouts are marked as such. Also known as an EV teardown, cutaway or parts explorer. Not made by or for Tesla.">
+<meta name="claude:search" content="Study model: interactive 3D exploded view of a red dual-motor Tesla Model 3 in a photo studio. Slide to pull the car apart, tap any section such as the rear motor, battery, wheel, suspension or door to open it further, or press Play to run it: the car drives and steers, the motor shows its calculated magnetic and electric field, the gears turn, and the heat pump moves heat. Parts go down to gears, magnets, windings, caliper pistons, CV joints, damper valves, the steering rack, the scroll compressor, the Octovalve and a single battery cell. Each part has a short plain-language explanation with checked figures, and typical layouts are marked as such. Also known as an EV teardown, cutaway or parts explorer. Not made by or for Tesla.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600&family=Barlow:wght@400;500;600&display=swap">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","./engine.js":"./engine.js?v=3","./assembly.js":"./assembly.js?v=3","./parts.js":"./parts.js?v=3","./what.js":"./what.js?v=3","./play.js":"./play.js?v=3","./motion.js":"./motion.js?v=3","./drive.js":"./drive.js?v=3","./motor.js":"./motor.js?v=3","./heat.js":"./heat.js?v=3"}}</script>
 <style>
 :root{color-scheme:light dark;--card:light-dark(#fbfaf8,#1b1c1e);--ink:light-dark(#17181a,#f1f0ed);--soft:light-dark(#55575b,#b3b2ae);--line:light-dark(#dcdad5,#36383b);--red:light-dark(#c00d17,#ff4a50);--studio:light-dark(#a3a19e,#1d1d1e)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -73,7 +73,8 @@ nav span{font-weight:500}nav:not(:has(h1)){flex-wrap:nowrap}nav button{white-spa
   <p><b>Outside and cabin.</b> The body, glass, lights, seats, dashboard and rims are adapted from <a href="https://sketchfab.com/3d-models/2024-tesla-model-3-fd22be415215453693d67e33aa7812d0" target="_blank" rel="noopener">2024 Tesla Model 3</a> by RBLXSupercars, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Changes: split into parts, given thickness, new materials, one gap closed in each front wheel arch.</p>
   <p><b>Inside.</b> <span id="count"></span>Motors, gears, inverters, battery, brakes, suspension and cooling are simplified study models, built to fit this body. Tooth counts, cell counts, disc and pad sizes and ratings are the published ones. Other dimensions are approximate, so do not measure from them.</p>
   <p><b>Typical design</b> marks parts drawn the way such parts are usually built, because no source confirms them for this car. One example is the belt and ball nut in the steering rack.</p>
-  <p><b>Motor field.</b> It comes from Maxwell’s equations, solved on the rear motor’s cross-section for 91 pairs of currents at 27 rotor positions. Its size, windings and measurements come from the <a href="https://motorxp.com/wp-content/uploads/mxp_analysis_TeslaModel3.pdf" target="_blank" rel="noopener">MotorXP teardown</a>. Against that motor, the calculated voltage is 3% high and the peak torque 7% high. The ends of the windings are left out, and the losses in the steel are estimates.</p>
+  <p><b>Motor field.</b> It comes from Maxwell’s equations, solved on the rear motor’s cross-section for 91 pairs of currents at 27 rotor positions. Its size and windings come from the <a href="https://motorxp.com/wp-content/uploads/mxp_analysis_TeslaModel3.pdf" target="_blank" rel="noopener">MotorXP teardown</a>. The calculated voltage is 3% above the one they measured. The peak torque is 7% above their own calculation, because they could not measure it. The ends of the windings are left out, and the losses in the steel are estimates. Volts and amperes are effective (rms) values.</p>
+  <p><b>Heat pump.</b> The refrigerant is real <span style="white-space:nowrap">R1234yf</span>, from the <a href="https://github.com/CoolProp/CoolProp" target="_blank" rel="noopener">CoolProp</a> property tables. Which parts connect to which follows a <a href="https://www.mdpi.com/1996-1073/15/17/6118" target="_blank" rel="noopener">published study</a> of this system and Tesla’s service manual. The sizes of the compressor and heat exchangers are estimates, because Tesla doesn’t publish them. The pipes are routed to fit this model, not copied from the car.</p>
   <p><b>Driving.</b> Speed follows from the car’s weight, air drag and motor power. Tire drag, gear losses and grip are typical values. The steering links give 11.7 m between curbs at full lock, the figure Tesla publishes.</p>
   <p><b>Figures.</b> <a href="https://www.tesla.com/ownersmanual/model3/en_ae/GUID-E414862C-CFA1-4A0B-9548-BE21C32CAA58.html" target="_blank" rel="noopener">Tesla owner’s manual</a> (sizes, brakes, steering), <a href="https://service.tesla.com/docs/Model3/ServiceManual/en-us/GUID-8A590C8E-95FA-46F5-9CDE-1EC0D1F64300.html" target="_blank" rel="noopener">Tesla service manual</a> (torques), <a href="https://www.tesla.com/en_au/support/tires" target="_blank" rel="noopener">Tesla</a> (tire foam), <a href="https://insideevs.com/news/518692/tesla-model-3y-drive-units/" target="_blank" rel="noopener">InsideEVs</a> (gears), <a href="https://www.marklines.com/en/report/rep1830_201903" target="_blank" rel="noopener">MarkLines</a> (oil-cooled motor), <a href="https://electrek.co/2017/08/24/tesla-model-3-exclusive-battery-pack-architecture/" target="_blank" rel="noopener">Electrek</a> (battery), <a href="https://www.evspecifications.com/en/model/98db3d2" target="_blank" rel="noopener">EV Specifications</a> (power), <a href="https://teslamotorsclub.com/tmc/threads/285227/" target="_blank" rel="noopener">MountainPass</a> (brake calipers and discs), <a href="https://www.bremboparts.com/" target="_blank" rel="noopener">Brembo</a> (piston size), <a href="https://vasa.org.au/inside-teslas-octovalve/" target="_blank" rel="noopener">VASA</a> and <a href="https://leandesign.com/?p=4064" target="_blank" rel="noopener">Munro</a> (Octovalve and manifold, from the Model Y).</p>
   <p>Independent study model. Not made by or for Tesla.</p>
@@ -100,26 +101,32 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 #chips::-webkit-scrollbar,#views::-webkit-scrollbar{display:none}
 #chips button,#views button{flex:none;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);font-weight:500}
 #chips button[aria-pressed=true],#views button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
-.live .slide,.live #chips{display:none}.live #text{min-height:0;margin-bottom:8px}
-#reads{display:grid;grid-template-columns:repeat(4,1fr);gap:0 10px;margin:0}
+.live .slide,.live #chips{display:none}.live #text{min-height:0;margin-bottom:8px}.live h2{font-size:21px}
+#reads{display:grid;grid-template-columns:repeat(4,1fr);gap:0 10px;margin:0;min-height:44px}
 #reads dt{font-size:14px;line-height:1.25;color:var(--soft);white-space:nowrap}
 #reads dd{margin:0;font:600 22px/1.2 "Barlow Semi Condensed",Barlow,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 #reads small{font:500 14px/1 Barlow,sans-serif}
 #knobs{margin-top:4px}
-#knobs label{display:grid;grid-template-columns:74px minmax(0,1fr) 82px;align-items:center;gap:10px;font-weight:500;white-space:nowrap}
+#knobs label{display:grid;grid-template-columns:86px minmax(0,1fr) 82px;align-items:center;gap:10px;font-weight:500;white-space:nowrap}
 #knobs output{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #knobs input.mid::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--line) min(50%,var(--p)),var(--red) min(50%,var(--p)) max(50%,var(--p)),var(--line) max(50%,var(--p)))}
 #knobs input.mid::-moz-range-track{background:linear-gradient(90deg,var(--line) min(50%,var(--p)),var(--red) min(50%,var(--p)) max(50%,var(--p)),var(--line) max(50%,var(--p)))}
-#views{display:flex;gap:8px;overflow-x:auto;margin:2px -16px 0;padding:4px 16px;scrollbar-width:none;overscroll-behavior-x:contain}
+#views button{padding:0 12px}#views .auto{margin-left:auto}#views{display:flex;gap:6px;overflow-x:auto;margin:2px -16px 0;padding:4px 16px;scrollbar-width:none;overscroll-behavior-x:contain}
 #key{position:absolute;left:16px;bottom:calc(100% + 10px);width:206px;color:#fff;font-weight:500;font-size:14px;line-height:1.35;text-shadow:0 1px 4px rgba(0,0,0,.6);pointer-events:none}
 #key b{font-weight:500;display:block}#key>*+*{display:none}#key.bar>span{display:block}#key.bar i{display:block}#key.bar b{margin-bottom:6px}
+#plot{position:absolute;right:12px;bottom:calc(100% + 10px);width:146px;margin:0;background:rgba(14,15,17,.74);border-radius:10px;overflow:hidden;pointer-events:none}
+#plot svg{display:block;width:100%}#plot path{fill:none;stroke-linejoin:round}#plot .dome{stroke:rgba(255,255,255,.42);stroke-width:1.4}#plot .loop{stroke:#fff;stroke-width:2.2}
+#plot text{fill:#fff;font:500 13.5px Barlow,system-ui,sans-serif}#plot g text{text-anchor:middle;font-weight:600;font-size:14px;paint-order:stroke;stroke:#0e0f11;stroke-width:3px}#plot circle{stroke:#0e0f11;stroke-width:1.2}
+#pins{position:fixed;inset:0;pointer-events:none;overflow:hidden}#pins svg{position:absolute;inset:0;width:100%;height:100%;fill:none}#pins path{stroke:rgba(0,0,0,.4);stroke-width:3.2}#pins path+path{stroke:#fff;stroke-width:1.4;fill:#fff}
+#pins span{position:absolute;left:0;top:0;height:26px;padding:0 9px;border-radius:7px;background:rgba(14,15,17,.78);color:#fff;font:500 14px/26px Barlow,system-ui,sans-serif;white-space:nowrap}
+#key.top{position:fixed;top:70px;bottom:auto;width:170px}
 #key i{height:10px;border-radius:5px;margin:4px 0 3px;background:var(--ramp);box-shadow:0 0 0 1px rgba(255,255,255,.55)}
 #key.bar>i+span{display:flex;justify-content:space-between}
 @media (max-width:520px){#info span{display:none}#info{width:44px;padding:0;justify-content:center}}
 @media (min-width:860px) and (min-height:560px){
   #panel{left:24px;right:auto;bottom:24px;width:392px;border-radius:18px;padding:18px 20px 18px;box-shadow:0 10px 40px rgba(0,0,0,.22)}
   #chips,#views{flex-wrap:wrap;margin:6px 0 0;padding:0;overflow:visible;max-height:228px;overflow-y:auto}
-  #chips button,#views button{min-height:36px;padding:0 12px;border-radius:18px}
+  #chips button,#views button{min-height:36px;padding:0 12px;border-radius:18px}#views button{padding:0 11px}
   header{padding:22px 24px}#rig,#about{right:24px;top:76px}
 }
 @media (max-height:520px) and (orientation:landscape){#text{min-height:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#panel{right:auto;width:min(340px,46vw);border-radius:0 18px 0 0;padding:8px 12px}}
@@ -138,6 +145,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     <div id="knobs"></div>
     <div id="views" role="group" aria-label="What to show"></div>
   </div>
+  <figure id="plot" hidden aria-label="Refrigerant cycle: pressure against heat content"><svg viewBox="0 0 178 118" aria-hidden="true"></svg></figure>
   <div id="key" hidden><b id="slow"></b><span></span><i></i><span><span></span><span></span></span></div>
   <div class="slide"><span>Closed</span><input type="range" id="apart" min="0" max="1000" value="0" aria-label="How far apart"><span>Apart</span></div>
   <div id="chips" role="group" aria-label="Go to a part"></div>
@@ -158,8 +166,9 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   <div><b id="tipn"></b><button id="tipx" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <p id="tipt"></p>
 </div>
+<div id="pins" hidden aria-hidden="true"><svg><path/><path/></svg></div>
 <div id="load"><b>Model 3, taken apart</b><p id="msg">Loading the parts</p><div><i id="bar"></i></div></div>
-<!-- raise the number when app.js changes, so that nobody keeps an old copy -->
+<!-- raise every ?v= on this page when a file in web/ changes, so that nobody runs a mix of old and new ones -->
 <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

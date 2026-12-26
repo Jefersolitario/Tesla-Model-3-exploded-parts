@@ -5,7 +5,9 @@
   "scripts": {
     "parts": "node parts.mjs",
     "touch": "node touch.mjs",
-    "cover": "node cover.mjs"
+    "cover": "node cover.mjs",
+    "physics": "node physics.mjs",
+    "version": "node version.mjs"
   },
   "devDependencies": {
     "playwright": "1.63.0",
