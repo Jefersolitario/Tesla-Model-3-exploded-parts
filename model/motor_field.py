@@ -19,6 +19,8 @@ import numpy as np
 from scipy.interpolate import RectBivariateSpline
 from scipy.spatial import cKDTree
 
+from losses import VOLTS, inverter, steel_loss
+from motor_geom import SKEW
 from motor_solver import *
 from paths import CACHE, WEB
 
@@ -29,7 +31,7 @@ NR, NT = 96, 193  # the picture grid: radius by angle, over one pole
 D0 = np.radians(70.0)  # electrical angle at which the rotor's pole faces phase A
 MODES = dict(stator=32, rotor=24)
 WIDE = 8  # this many patterns get 16 bits, the rest 8
-RP = 0.00475  # ohms per phase, measured at the terminals
+RP = 0.00475 * (1 + 0.0039 * 60)  # ohms per phase: measured by MotorXP at 20 C, here for windings at 80 C
 VDC = 355.0
 PEAK = 194e3  # W, the most the car asks of this motor
 
@@ -140,42 +142,105 @@ def roll(X, k):
 # ---------------------------------------------------------------- operating points
 
 
-def losses(i2, tooth, yoke, f):
-    """copper, and steel by the usual two-term formula (hysteresis with f, eddy currents with f squared), W"""
-    kg_t, kg_y = 7650 * LSTK * 54 * 0.0170 * 0.00435, 7650 * LSTK * np.pi * (RSO**2 - 0.0945**2)
-    iron = lambda b: 0.016 * f * b**1.8 + 3.0e-5 * (f * b) ** 2
-    return 1.5 * RP * i2, 1.6 * (kg_t * iron(tooth) + kg_y * iron(yoke))
+def turned_by(z, a):
+    return z * np.exp(1j * a)
+
+
+class Whole:
+    """The whole motor out of slices: two kinds of rotor blocks, half a slot apart, and the ends that only the 3D solution knows.
+    d and q are the currents as the middle of the rotor sees them (peak A)."""
+
+    def __init__(s, F):
+        up = lambda Z: RectBivariateSpline(-ID, IQ, Z, kx=3, ky=3)
+        s.lam = [up(F["lam"].mean(2).real), up(F["lam"].mean(2).imag)]
+        s.tq, s.tooth, s.yoke = up(F["torque"].mean(2)), up(F["tooth"].max(2)), up(F["yoke"].mean(2))
+        E = ends()
+        q = np.r_[-E["IQ"][:0:-1], E["IQ"]]
+        both = lambda Z, odd: np.concatenate([(-1 if odd else 1) * Z[:, :0:-1], Z], 1)  # braking mirrors driving
+        up = lambda Z, odd: RectBivariateSpline(-E["ID"], q, both(Z, odd), kx=3, ky=3)
+        dl, dt = (E["L3"] - E["LF"]).mean(2), (E["T3"] - E["TF"]).mean(2)
+        s.dl, s.dt = [up(dl.real, False), up(dl.imag, True)], up(dt, True)
+
+    def at(s, D, Q, solid=True):
+        """flux linkage (Wb, complex: along the magnets and across) and torque (Nm)"""
+        lam, tq = 0, 0
+        for side in (1, -1):  # the inner blocks sit ahead of the mean position, the outer ones behind it
+            a = NP / 2 * side * SKEW / 2
+            i = turned_by(D + 1j * Q, -a)
+            f = lambda g: g.ev(-i.real, i.imag)
+            lam = lam + turned_by(f(s.lam[0]) + 1j * f(s.lam[1]), a) / 2
+            tq = tq + f(s.tq) / 2
+            if solid and side < 0:  # the ends belong to the outer blocks
+                lam = lam + turned_by(f(s.dl[0]) + 1j * f(s.dl[1]), a)
+                tq = tq + f(s.dt)
+        return lam, tq
+
+
+def ends():
+    f = CACHE / "ends.npz"
+    if not f.exists():
+        sys.exit("run python3 model/field3d.py first: the voltages need the 3D solution of the ends")
+    return dict(np.load(f))
+
+
+COLS = "d q torque volt copper iron inverter tooth flat".split()
 
 
 def operating(F):
     """for each torque and speed, the currents that give it with the least loss inside the inverter's voltage"""
-    lam, T, bt, by = F["lam"].mean(2), F["torque"].mean(2), F["tooth"].max(2), F["yoke"].mean(2)
-    up = lambda Z: RectBivariateSpline(-ID, IQ, Z, kx=3, ky=3)
-    ld, lq, tq, tt, yy = (up(z) for z in (lam.real, lam.imag, T, bt, by))
+    W = Whole(F)
     d, q = np.linspace(0, 950, 381), np.linspace(-750, 750, 601)
-    G = [f(d, q) for f in (ld, lq, tq, tt, yy)]
     D, Q = np.meshgrid(-d, q, indexing="ij")
+    lam, tq = W.at(D, Q)
+    flat = W.at(D, Q, False)[1]
+    tooth, yoke = W.tooth(d, q), W.yoke(d, q)
     torques, speeds = np.arange(-340, 341, 20.0), np.arange(0, 18001, 500.0)
-    vmax, imax = VDC / np.sqrt(3) * 0.95, 1000.0
-    out = np.zeros((len(torques), len(speeds), 7))
+    imax = 1000.0
+    kg_t, kg_y = 7650 * KFE * STACK * 54 * 0.0170 * 0.00435, 7650 * KFE * STACK * np.pi * (RSO**2 - 0.0945**2)
+    amps = np.hypot(D, Q)
+    copper = 1.5 * RP * amps**2
+    out = np.zeros((len(torques), len(speeds), len(COLS)))
     for j, rpm in enumerate(speeds):
         w = rpm * np.pi / 30 * NP / 2
-        V = np.hypot(RP * D - w * G[1], RP * Q + w * G[0])
-        cu, fe = losses(D**2 + Q**2, G[3], G[4], w / 2 / np.pi)
-        ok = (V <= vmax) & (np.hypot(D, Q) <= imax)
+        V = np.hypot(RP * D - w * lam.imag, RP * Q + w * lam.real)
+        f = w / 2 / np.pi
+        iron, inv = steel_loss(f, tooth, kg_t) + steel_loss(f, yoke, kg_y), inverter(amps, V)
+        ok = (V <= VOLTS * VDC) & (amps <= imax)
         for i, want in enumerate(torques):
             sign = np.sign(want) or 1
             side = (Q * sign >= 0) & ok
-            most = (G[2] * sign)[side].max() if side.any() else 0
+            most = (tq * sign)[side].max() if side.any() else 0
             t = min(abs(want), most, PEAK / (w / NP * 2) if w else np.inf)
-            near = side & (abs(G[2] * sign - t) < 2.2)
-            cost = np.where(near, cu + fe + 40 * (G[2] * sign - t) ** 2, np.inf)
+            near = side & (abs(tq * sign - t) < 2.2)
+            cost = np.where(near, copper + iron + inv + 40 * (tq * sign - t) ** 2, np.inf)
             k = np.unravel_index(np.argmin(cost), cost.shape)
-            out[i, j] = D[k], Q[k], G[2][k] if t < abs(want) else want, V[k], cu[k], fe[k], G[3][k]
+            out[i, j] = D[k], Q[k], tq[k] if t < abs(want) else want, V[k], copper[k], iron[k], inv[k], tooth[k], flat[k] + (0 if t < abs(want) else want - tq[k])
     return torques, speeds, out
 
 
 # ---------------------------------------------------------------- writing
+
+
+def pack_ends():
+    """B in the space past the end of the steel, as the turning rotor sees it: waves around the shaft, for every pair of currents"""
+    E = ends()
+    X, r, z = E["F"].mean(2), E["r"], E["z"]
+    keep, high = r > 0.034, z < 0.050
+    X, r, z = X[:, :, high][:, :, :, keep], r[keep], z[high]
+    n, orders = X.shape[4], [1, 3, 5, 7, 9, 11]
+    ph = np.radians(-30 + 60 * np.arange(n) / n)
+    C = np.zeros((*X.shape[:4], len(orders), 6))
+    for i, h in enumerate(orders):
+        for k in range(3):
+            C[..., i, 2 * k] = 2 / n * (X[..., k] * np.cos(3 * h * ph)).sum(-1)
+            C[..., i, 2 * k + 1] = -2 / n * (X[..., k] * np.sin(3 * h * ph)).sum(-1)
+    scale = np.abs(C).max((0, 1, 3, 4, 5))
+    raw = np.round(C / scale[None, None, :, None, None, None] * 32767).astype("<i2").tobytes()
+    packed = base64.b64encode(gzip.compress(raw, 9, mtime=0))
+    (WEB / "ends.bin.txt").write_bytes(packed)
+    print(f"ends: {len(packed) / 1e6:.2f} MB as sent")
+    r5 = lambda x: np.round(x, 5).tolist()
+    return dict(id=E["ID"].tolist(), iq=E["IQ"].tolist(), z=r5(z), r=r5(r), waves=orders, angles=n, scale=[float(f"{v:.6g}") for v in scale])
 
 
 def main():
@@ -203,8 +268,8 @@ def main():
         nr=NR, nt=NT, wide=WIDE, id=ID.tolist(), iq=IQ.tolist(), pos=len(STEPS), parts=scales, d0=float(D0), a0=ALPHA0,
         r=dict(rm=RM, rso=RSO, rsi=RSI, rro=RRO, rri=RRI), magnet=r5(magnet()), outer=r5(outer), inner=r5(inner), hole=[HOLE_R, HOLE],
         slot=dict(open=SLOT_OPEN, tip=SLOT_TIP, r0=SLOT_IN, r1=SLOT_OUT, w=SLOT_W, bars=BAR_R.tolist(), h=BAR_H, b=BAR_W),
-        op=dict(torque=torques.tolist(), speed=speeds.tolist(), rows=[[[round(float(v), 2 if k == 6 else 0 if k > 3 else 1) for k, v in enumerate(p)] for p in r] for r in op]),
-        length=LSTK, paths=PATHS, turns=TURNS, vdc=VDC, rp=RP,
+        op=dict(torque=torques.tolist(), speed=speeds.tolist(), cols=COLS, rows=[[[round(float(v), dict(d=1, q=1, torque=1, volt=1, flat=1, tooth=2).get(c, 0)) for c, v in zip(COLS, p)] for p in r] for r in op]),
+        length=STACK, skew=float(SKEW), paths=PATHS, turns=TURNS, vdc=VDC, rp=RP, br=BR, ends=pack_ends(),
     )  # fmt: skip
     (WEB / "motor.json").write_text(json.dumps(info, separators=(",", ":")))
     packed = base64.b64encode(gzip.compress(raw, 9, mtime=0))

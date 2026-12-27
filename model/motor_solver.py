@@ -22,10 +22,11 @@ MU0 = 4e-7 * np.pi
 DEG = np.pi / 180
 NM = 243  # nodes per pole on the circle in the gap: a multiple of the 9 slots
 DM = 60 / NM  # their spacing in degrees: the smallest turn of the rotor
-LSTK = STACK * 0.95  # the insulation between the steel sheets takes 5 %
+KFE = 0.95  # share of the stack that is steel; the insulation between the sheets takes the rest
 TURNS, PATHS = 2, 3  # turns per coil, two layers (so 4 bars per slot), 3 parallel paths
 ALPHA0 = -10 / 3  # the stator's sector starts in the middle of a tooth
-BR, MUR = 1.28, 1.05  # magnets: N42SH at about 60 C
+BR20, MUR = 1.30, 1.05  # magnets: assumed to be N42SH, 1.30 T at 20 C, which gives the voltage MotorXP measured
+BR = BR20 * (1 - 0.0012 * 40)  # a warm rotor: 60 C
 AIR, IRON, MAGP, MAGN, SHAFT, BAR0 = 1, 2, 3, 4, 5, 100
 
 # M-19 electrical steel, the curve published with FEMM: B every 0.05 T against H in A/m
@@ -37,15 +38,17 @@ _H = np.array([
     4053.653117, 5591.106890, 7448.318413, 9708.815670, 12486.931615, 16041.483644, 21249.420624, 31313.495878, 53589.446877,
     88477.484601, 124329.410540, 159968.569300, 197751.604272, 234024.751347,
 ])  # fmt: skip
-_hb = PchipInterpolator(_B, _H)
+_M = KFE * _B + (1 - KFE) * MU0 * _H  # the same steel stacked in sheets: the flux mostly takes the steel, a little the gaps between
+_TOP = _M[-1]
+_hb = PchipInterpolator(_M, _H)
 _dhb = _hb.derivative()
 
 
 def steel(b2):
-    """nu = H/B and its slope against B squared"""
+    """nu = H/B and its slope against B squared, for stacked sheets"""
     b = np.sqrt(np.maximum(b2, 1e-12))
-    low, c = b < 2.3, np.minimum(b, 2.3)
-    h = np.where(low, _hb(c), _H[-1] + (b - 2.3) / MU0)
+    low, c = b < _TOP, np.minimum(b, _TOP)
+    h = np.where(low, _hb(c), _H[-1] + (b - _TOP) / MU0)
     dh = np.where(low, _dhb(c), 1 / MU0)
     b_ = np.maximum(b, 0.02)
     nu = np.where(b < 0.02, _hb(0.02) / 0.02, h / b_)
@@ -100,58 +103,61 @@ def turned(pts, deg):
     return np.asarray(pts) @ np.array([[c, s], [-s, c]])
 
 
-def mesh_stator(h):
+def mesh_stator(h, nm=NM, rough=False):
+    """rough: about a third of the triangles, for the solution in three dimensions"""
+    of = lambda fine_, rough_: rough_ if rough else fine_
     q, regions = Outline(), []
     a0, a1 = ALPHA0, ALPHA0 + 60
-    q.line(arc(RM, a0, a1, NM + 1))
-    body = np.linspace(SLOT_IN, SLOT_OUT, 14)[1:]
-    radii = np.unique(np.r_[RM, RSI, np.linspace(RSI, SLOT_IN, 4)[1:], body, np.linspace(SLOT_OUT, RSO, 14)[1:]])
+    q.line(arc(RM, a0, a1, nm + 1))
+    body = np.linspace(SLOT_IN, SLOT_OUT, of(14, 9))[1:]
+    radii = np.unique(np.r_[RM, RSI, np.linspace(RSI, SLOT_IN, 4)[1:], body, np.linspace(SLOT_OUT, RSO, of(14, 9))[1:]])
     for a in (a0, a1):
         q.line([polar(r, a) for r in radii])
-    q.line(arc(RSO, a0, a1, 75))
+    q.line(arc(RSO, a0, a1, of(75, 37)))
     w, o = SLOT_W / 2, SLOT_OPEN / 2
     x0, half = np.sqrt(RSI**2 - o**2), np.degrees(np.arcsin(o / RSI))
     side = [(x0, -o), (RSI + SLOT_TIP, -o), (SLOT_IN, -w), (SLOT_OUT - 0.0010, -w), (SLOT_OUT - 0.0003, -w + 0.0006), (SLOT_OUT, -w + 0.0013)]
-    q.line(arc(RSI, a0, -half, 9))
+    q.line(arc(RSI, a0, -half, of(9, 6)))
     for k in range(9):
         c = k * 20 / 3
-        q.line(turned(fine(side + [(x, -y) for x, y in side[::-1]], 0.0006), c))
-        q.line(arc(RSI, c - half, c + half, 9))
-        q.line(arc(RSI, c + half, c + 20 / 3 - half if k < 8 else a1, 18 if k < 8 else 9))
+        q.line(turned(fine(side + [(x, -y) for x, y in side[::-1]], of(0.0006, 0.0012)), c))
+        q.line(arc(RSI, c - half, c + half, of(9, 6)))
+        q.line(arc(RSI, c + half, c + 20 / 3 - half if k < 8 else a1, of(18, 11) if k < 8 else of(9, 6)))
         for r in BAR_R:
             i, e, b = r - BAR_H / 2, r + BAR_H / 2, BAR_W / 2
-            q.line(turned(fine([(i, -b), (e, -b), (e, b), (i, b), (i, -b)], 0.0010), c))
+            q.line(turned(fine([(i, -b), (e, -b), (e, b), (i, b), (i, -b)], of(0.0010, 0.0020)), c))
             regions.append((*polar(r, c), BAR0 + k, h * h * 0.5))
-        regions.append((*polar(RSI + 0.0006, c), AIR, 0.0004**2))
-        regions.append((*polar((SLOT_IN + BAR_R[0] - BAR_H / 2) / 2, c), AIR, 0.0005**2))
-    regions += [(*polar(RSO - 0.004, 10), IRON, h * h * 0.8), (*polar((RM + RSI) / 2, a0 + 1), AIR, 0.0003**2)]
+        regions.append((*polar(RSI + 0.0006, c), AIR, of(0.0004, 0.0006) ** 2))
+        regions.append((*polar((SLOT_IN + BAR_R[0] - BAR_H / 2) / 2, c), AIR, of(0.0005, 0.0014) ** 2))
+    regions += [(*polar(RSO - 0.004, 10), IRON, h * h * 0.8), (*polar((RM + RSI) / 2, a0 + 1), AIR, of(0.0003, 0.00045) ** 2)]
     return q.mesh(regions)
 
 
 R_IN = 0.0250  # the field is held at zero here, deep in the shaft
 
 
-def mesh_rotor(h):
+def mesh_rotor(h, nm=NM, rough=False):
+    of = lambda fine_, rough_: rough_ if rough else fine_
     q, regions = Outline(), []
-    q.line(arc(RM, -30, 30, NM + 1))
-    radii = np.unique(np.r_[RM, RRO, np.linspace(RRI, RRO, 40), np.linspace(R_IN, RRI, 9)])
+    q.line(arc(RM, -30, 30, nm + 1))
+    radii = np.unique(np.r_[RM, RRO, np.linspace(RRI, RRO, of(40, 24)), np.linspace(R_IN, RRI, of(9, 5))])
     for a in (-30, 30):
         q.line([polar(r, a) for r in radii])
-    q.line(arc(RRO, -30, 30, 201))
-    q.line(arc(RRI, -30, 30, 41))
-    q.line(arc(R_IN, -30, 30, 25))
+    q.line(arc(RRO, -30, 30, of(201, 121)))
+    q.line(arc(RRI, -30, 30, of(41, 25)))
+    q.line(arc(R_IN, -30, 30, of(25, 13)))
     m, (outer, inner) = magnet(), pockets()
     for s in (1, -1):
         f = np.array([1, s])
-        q.line(np.array(fine([*m, m[0]], 0.0007)) * f)
-        q.line(np.array(fine([*outer], 0.0005)) * f)
-        q.line(np.array(fine([*inner], 0.0004)) * f)
-        regions.append((*(MAG_C * f), MAGP if s > 0 else MAGN, 0.0008**2))
+        q.line(np.array(fine([*m, m[0]], of(0.0007, 0.0013))) * f)
+        q.line(np.array(fine([*outer], of(0.0005, 0.0008))) * f)
+        q.line(np.array(fine([*inner], of(0.0004, 0.0006))) * f)
+        regions.append((*(MAG_C * f), MAGP if s > 0 else MAGN, of(0.0008, 0.0014) ** 2))
         regions.append((*(outer.mean(0) * f), AIR, 0.0006**2))
-        regions.append((*(inner.mean(0) * f), AIR, 0.0004**2))
-    q.line([(HOLE_R + HOLE * np.cos(t), HOLE * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 29)])
-    regions += [(HOLE_R, 0, AIR, 0.0010**2), (RRI + 0.001, 0.004, IRON, h * h), (RRO - 0.0008, 0, IRON, h * h * 0.5)]
-    regions += [((R_IN + RRI) / 2, 0.001, SHAFT, 0.0016**2), (*polar((RM + RRO) / 2, -29.9), AIR, 0.0003**2)]
+        regions.append((*(inner.mean(0) * f), AIR, of(0.0004, 0.0006) ** 2))
+    q.line([(HOLE_R + HOLE * np.cos(t), HOLE * np.sin(t)) for t in np.linspace(0, 2 * np.pi, of(29, 15))])
+    regions += [(HOLE_R, 0, AIR, of(0.0010, 0.0020) ** 2), (RRI + 0.001, 0.004, IRON, h * h), (RRO - 0.0008, 0, IRON, h * h * 0.5)]
+    regions += [((R_IN + RRI) / 2, 0.001, SHAFT, of(0.0016, 0.0030) ** 2), (*polar((RM + RRO) / 2, -29.9), AIR, of(0.0003, 0.00045) ** 2)]
     return q.mesh(regions)
 
 
@@ -287,7 +293,7 @@ class Motor:
         out = (s.R == AIR) & stator & (r < RSI)
         inn = (s.R == AIR) & ~stator & (r > RRO)
         t = sum((r * br * bt * s.area)[k].sum() / w for k, w in ((out, RSI - RM), (inn, RM - RRO)))
-        return t * NP * LSTK / MU0 / 2
+        return t * NP * STACK / MU0 / 2
 
     def linkage(s, A):
         """magnetic flux caught by each phase (Wb)"""
@@ -296,4 +302,4 @@ class Motor:
             phase, sign = phase_of(k)
             q = s.R == BAR0 + k
             L[phase] += sign * (A[s.T[q]].mean(1) * s.area[q]).sum() / s.area[q].sum()
-        return L * NP * LSTK * 2 * TURNS / PATHS
+        return L * NP * STACK * 2 * TURNS / PATHS

@@ -150,7 +150,7 @@ export const INFO = {
   bms: 'Tracks charge, balances the cells and sets how much power the car may use.',
 
   drive_unit: 'Motor, gears and inverter in one housing: about 194 kW and 340 Nm. When you slow down, it turns that motion back into charge.',
-  drive_unit_f: 'An induction motor: copper bars instead of magnets, about 137 kW and 219 Nm. Switched off, it coasts with almost no drag.',
+  drive_unit_f: 'An induction motor: aluminum bars instead of magnets, about 137 kW and 219 Nm. Switched off, it coasts with almost no drag.',
   inverter: 'Turns the battery’s direct current into three-phase alternating current. Its frequency sets the motor’s speed.',
   inv_lid: 'Sealed lid that also blocks electrical noise.',
   inv_pcb: 'Reads the rotor’s position and tells the switches when to fire, thousands of times a second.',
@@ -165,14 +165,16 @@ export const INFO = {
   stator_core: 'Hundreds of thin steel sheets, each insulated from the next. That keeps wasteful currents in the steel small.',
   slot_liner: 'Thin insulation between the copper and the steel.',
   windings: 'Flat copper bars called hairpins, slid into the slots and welded at one end. They fill the slots better than round wire.',
+  stator_core_f: 'Thin steel sheets with 60 narrow slots. Four magnetic poles need a thicker outer ring than the six of the rear motor.',
+  windings_f: 'Bundles of round copper wire. Each coil lies in two slots, 12 slots apart.',
   terminals: 'The three phases from the inverter connect here.',
   rotor: 'The part that spins. With this gearing it turns about 14,000 times a minute at 200 km/h.',
-  rotor_core: 'Stacked steel with angled slots. Its shape steers the magnetic field and adds pulling force of its own.',
-  magnets: 'Strong permanent magnets set in V shapes inside the rotor. The stator’s rotating field pulls them around.',
+  rotor_core: 'Stacked steel with angled slots, in four blocks. Its shape steers the magnetic field and adds pulling force of its own.',
+  magnets: 'Strong permanent magnets set in V shapes. The two middle blocks sit half a slot further round, so the torque comes more evenly.',
   end_plates: 'Clamp the stack together. Small holes drilled in them balance the rotor.',
-  rotor_im: 'No magnets. The stator’s field creates a current in the copper cage, and the field then drags that current around with it.',
-  rotor_core_im: 'Stacked steel with slots for the copper bars.',
-  cage: 'Copper bars joined by a ring at each end. All of the rotor’s current flows here.',
+  rotor_im: 'No magnets. The stator’s field creates a current in the aluminum cage, and the field then drags that current around with it.',
+  rotor_core_im: 'Stacked steel with 74 closed slots, filled with aluminum.',
+  cage: '74 aluminum bars, cast in one piece with a ring at each end. All of the rotor’s current flows here.',
   shaft: 'Carries the rotor. The gear on its end has 31 teeth and drives the gearbox.',
   bearings: 'Steel balls between two rings, so the shaft turns with very little friction.',
   br_outer: 'Pressed into the housing. It stands still.',
@@ -384,7 +386,7 @@ export const INFO = {
 };
 
 // Drawn the way such parts are usually built: no source at hand confirms the layout for this car.
-export const TYPICAL = new Set(`jacket ct_shell ct_fixed ct_moving ct_spring ct_plunger ct_coil ct_base br_outer br_balls br_cage br_inner
+export const TYPICAL = new Set(`stator_core_f windings_f rotor_core_im cage jacket ct_shell ct_fixed ct_moving ct_spring ct_plunger ct_coil ct_base br_outer br_balls br_cage br_inner
  op_cap op_board op_stator op_rotor op_housing op_outer op_inner op_cover cv_cup cv_spider cv_rollers cv_inner cv_cage cv_balls far_shaft
  cmp_invcover cmp_board cmp_housing cmp_stator cmp_shaft cmp_bearings cmp_antirot cmp_orbit cmp_fixed cmp_cover man_exv oct_seal oct_rotor oct_lid oct_gears oct_board
  cp_housing cp_impeller cp_rotor cp_oring cp_can cp_stator cp_board cp_cap tire_cap tire_belt2 tire_belt1 tire_ply tire_bead tire_liner

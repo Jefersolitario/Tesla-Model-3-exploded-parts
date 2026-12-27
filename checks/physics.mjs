@@ -76,29 +76,65 @@ const lap = await page.evaluate(() => {
 ok('motor turns per wheel turn, against 9.04', lap.ratio - 9.04, 0.01);
 ok(`energy balance of one lap (${Math.round(lap.top)} km/h at most)`, ((lap.work - lap.lost - lap.gap) / lap.lost) * 100, 6, ' %');
 
-// ---- the motor: torque and voltage worked out from the pictures themselves (flux caught by the windings, and the field along them)
+// ---- the rear motor: torque and voltage worked out from the pictures themselves (flux caught by the windings, and the field along them)
 await ready('dur', 'b');
 const field = await page.evaluate(() => {
   const f = window.viewer.play.field, { nr, nt, r, length, d0 } = f.m, out = [];
   for (const [T, rpm] of [[200, 6000], [340, 3000], [60, 9000], [-150, 5000], [100, 14000], [0, 6000]]) {
     const p = f.point(T, rpm), w = (rpm * 2 * Math.PI) / 60; let ld = 0, lq = 0, vd = 0, vq = 0; const N = 18;
-    for (let k = 0; k < N; k++) {
-      const th = 0.3 + (k * 20 * Math.PI) / 180 / N; f.solve(th, p.d, p.q, w);
+    for (let k = 0; k < N; k++) for (const B of [f.inner, f.outer]) {      // half of the rotor sits in the inner blocks, half in the outer ones
+      const th = 0.3 + (k * 20 * Math.PI) / 180 / N; f.solve(th, p.d, p.q, w, B);
       // the field along the bars of each phase, times their length, is the voltage it induces
-      const E = [0, 0, 0], A = [0, 0, 0], px = f.parts.stator.px, slot = f.m.slot;
+      const E = [0, 0, 0], A = [0, 0, 0], px = B.stator.px, slot = f.m.slot;
       for (let j = 0; j < 54; j++) { const belt = Math.floor((j % 9) / 3), ph = [0, 2, 1][belt], sg = [1, -1, 1][belt] * (Math.floor(j / 9) % 2 ? -1 : 1);
-        for (const R of slot.bars) { const x = ((j * 20) / 3 - f.turn * 20 - f.m.a0) / 60, q = Math.floor(x), c = Math.round((x - q) * (nt - 1)), i = Math.round(((R - r.rm) / (r.rso - r.rm)) * (nr - 1)); const u = (sg * (q % 2 ? -1 : 1)) / 18 / 4; E[ph] += u * px[(i * nt + c) * 4 + 3]; A[ph] += u * px[(i * nt + c) * 4]; } }
-      const bars = (length * 6 * 3 * 4) / f.m.paths, v = E.map((e) => -e * bars), l = A.map((a) => a * bars), e = 3 * th + d0; let D = 0, Q = 0; for (let n = 0; n < 3; n++) { const co = (2 / 3) * Math.cos(e - (n * 2 * Math.PI) / 3), si = (2 / 3) * Math.sin(e - (n * 2 * Math.PI) / 3); D += v[n] * co; Q -= v[n] * si; ld += (l[n] * co) / N; lq -= (l[n] * si) / N; } vd += D / N; vq += Q / N;
+        for (const R of slot.bars) { const x = ((j * 20) / 3 - B.turn * 20 - f.m.a0) / 60, q = Math.floor(x), c = Math.round((x - q) * (nt - 1)), i = Math.round(((R - r.rm) / (r.rso - r.rm)) * (nr - 1)); const u = (sg * (q % 2 ? -1 : 1)) / 18 / 4; E[ph] += u * px[(i * nt + c) * 4 + 3]; A[ph] += u * px[(i * nt + c) * 4]; } }
+      const bars = (length * 6 * 3 * 4) / f.m.paths / 2, v = E.map((e) => -e * bars), l = A.map((a) => a * bars), e = 3 * th + d0; let D = 0, Q = 0; for (let n = 0; n < 3; n++) { const co = (2 / 3) * Math.cos(e - (n * 2 * Math.PI) / 3), si = (2 / 3) * Math.sin(e - (n * 2 * Math.PI) / 3); D += v[n] * co; Q -= v[n] * si; ld += (l[n] * co) / N; lq -= (l[n] * si) / N; } vd += D / N; vq += Q / N;
     }
-    out.push({ T: p.torque, rpm, tq: 1.5 * 3 * (ld * p.q - lq * p.d), volt: Math.hypot(vd + f.m.rp * p.d, vq + f.m.rp * p.q), table: p.volt, sum: f.i[0] + f.i[1] + f.i[2] });
+    out.push({ T: p.torque, flat: p.flat, rpm, tq: 1.5 * 3 * (ld * p.q - lq * p.d), volt: Math.hypot(vd + f.m.rp * p.d, vq + f.m.rp * p.q), table: p.volt, sum: f.i[0] + f.i[1] + f.i[2] });
   }
   return out;
 });
 for (const q of field) {
-  ok(`${Math.round(q.T)} Nm at ${q.rpm} rpm: torque of the picture against the number shown`, q.tq - q.T, 9, ' Nm');
-  ok(`${' '.repeat(4)}voltage of the picture against the number shown`, ((q.volt - q.table) / Math.max(20, q.table)) * 100, 6, ' %');
+  ok(`rear, ${Math.round(q.T)} Nm at ${q.rpm} rpm: torque of the picture against the flat calculation`, q.tq - q.flat, 6, ' Nm');
+  ok(`${' '.repeat(4)}voltage of the picture against the number shown, which includes the ends`, ((q.volt - q.table) / Math.max(20, q.table)) * 100, 6, ' %');
 }
 ok('sum of the three phase currents', field[0].sum, 0.01, ' A');
+
+// ---- the rear motor in space: past the ends no flux may appear or vanish, and lines that leave the steel must come back to it
+await page.evaluate(async () => { const p = window.viewer.play; p.view = 's'; p.apply(); await p.deep(); });
+const space = await page.evaluate(() => {
+  const S = window.viewer.play.space, E = S.e, nf = E.angles, nz = E.z.length, nr = E.r.length, b = (z, r, k, c) => S.B[((z * nr + r) * (nf + 1) + k) * 3 + c], out = [];
+  for (const [d, q] of [[0, 0], [-200, 250], [-480, -600]]) {
+    S.blend(d, q); let net = 0, all = 0; const add = (x) => { net += x; all += Math.abs(x); }, dp = Math.PI / 3 / nf;
+    for (let r = 0; r < nr - 1; r++) for (let k = 0; k < nf; k++) { const R = (E.r[r] + E.r[r + 1]) / 2, a = R * (E.r[r + 1] - E.r[r]) * dp, m = (z) => (b(z, r, k, 2) + b(z, r + 1, k, 2) + b(z, r, k + 1, 2) + b(z, r + 1, k + 1, 2)) / 4; add(-m(1) * a); add(m(nz - 1) * a); }
+    for (let z = 1; z < nz - 1; z++) { const h = E.z[z + 1] - E.z[z]; for (let k = 0; k < nf; k++) for (const [r, s] of [[0, -1], [nr - 1, 1]]) add((s * (b(z, r, k, 0) + b(z + 1, r, k, 0) + b(z, r, k + 1, 0) + b(z + 1, r, k + 1, 0)) / 4) * E.r[r] * dp * h); for (let r = 0; r < nr - 1; r++) for (const [k, s] of [[0, -1], [nf, 1]]) add((s * (b(z, r, k, 1) + b(z + 1, r, k, 1) + b(z, r + 1, k, 1) + b(z + 1, r + 1, k, 1)) / 4) * (E.r[r + 1] - E.r[r]) * h); }
+    S.trace(); let home = 0; const P = S.px.length / S.lines / 4; for (let l = 0; l < S.lines; l++) if (S.px[((l + 1) * P - 1) * 4 + 2] <= 0.0004) home++; out.push([d, q, net / all, home / S.lines]);
+  }
+  S.now = [NaN, NaN]; return out;
+});
+for (const [d, q, net, home] of space) { ok(`past the ends, currents ${d} / ${q} A: flux that appears from nowhere`, net * 100, 8, ' %'); ok(`${' '.repeat(4)}lines that do not come back to the steel`, (1 - home) * 100, 25, ' %'); }
+
+// ---- the front motor: torque from the picture, and the current that the slipping field drives through its bars
+await ready('duf', 'b');
+const cage = await page.evaluate(() => {
+  const f = window.viewer.play.ff, M = f.m, { nr, r, length } = M, out = [];
+  for (const [T, rpm] of [[100, 6000], [200, 3000], [-120, 4000], [40, 10000]]) {
+    const p = f.point(T, rpm), S = f.parts.stator, R = f.parts.rotor, N = 24; let ld = 0, lq = 0, flux = 0, across = 0;
+    for (let k = 0; k < N; k++) {
+      const a = 0.2 + (k * Math.PI) / 3 / N, th = 0.618 * k; f.solve(p.d, p.q, a, th, p.bar);
+      const l = [0, 0, 0], at = (P, rad, x, r0, r1, span, flip) => { const s = x / span, q = Math.floor(s), i = Math.round(((rad - r0) / (r1 - r0)) * (nr - 1)), c = (s - q) * (P.nt - 1), j = Math.min(P.nt - 2, Math.floor(c)), u = c - j; return (flip && q % 2 ? -1 : 1) * (P.px[(i * P.nt + j) * 4] * (1 - u) + P.px[(i * P.nt + j + 1) * 4] * u); };
+      for (const n of [0, 1]) { const w = M.wire[n], mid = (Math.min(...w.map((x) => x[0])) + Math.max(...w.map((x) => x[0]))) / 2; for (let j = 0; j < M.slots; j++) { const [ph, sg] = M.phase[n][j]; l[ph] += ((sg * M.wires) / 2 / M.paths) * length * at(S, mid, ((j * 6 - M.sa) * Math.PI) / 180, r.rm, r.rso, Math.PI / 2, true); } }
+      const e = a - M.axis; for (let n = 0; n < 3; n++) { ld += ((2 / 3) * l[n] * Math.cos(e - (n * 2 * Math.PI) / 3)) / N; lq -= ((2 / 3) * l[n] * Math.sin(e - (n * 2 * Math.PI) / 3)) / N; }
+      for (let j = 0; j < M.bars; j++) { const x = (j * 2 * Math.PI) / M.bars, A = at(R, 0.0605, x + Math.PI / M.bars, r.rri, r.rm, Math.PI, false), g = 2 * (x + th) - a; flux += ((2 / M.bars) * A * Math.sin(g)) / N; across += ((2 / M.bars) * A * Math.cos(g)) / N; }
+    }
+    out.push({ T, rpm, got: p.torque, tq: 1.5 * 2 * (ld * p.q - lq * p.d), bar: p.bar, driven: (p.slip * flux * length) / M.rb, across: across / flux });
+  }
+  return out;
+});
+for (const q of cage) {
+  ok(`front, ${Math.round(q.got)} Nm at ${q.rpm} rpm: torque of the picture against the number shown`, q.tq - q.got, 6, ' Nm');
+  ok(`${' '.repeat(4)}bar current that the slip of the drawn field would drive, against the one shown`, (q.driven / q.bar - 1) * 100, 5, ' %');
+}
 
 // ---- the heat pump: heat out = heat in + work
 await ready('thermal', 'heat');

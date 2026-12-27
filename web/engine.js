@@ -222,7 +222,7 @@ void main(){
 
 const FS_LIB = COMMON + STUDIO + SHADOW + BACK + /* glsl */`
 __PMREM__
-in vec3 vP,vN,vL,vLN,vE;flat in vec4 vA,vB,vC;in float vFade;flat in float vHi;flat in float vCut;flat in vec4 vTint;uniform float uCutY;
+in vec3 vP,vN,vL,vLN,vE;flat in vec4 vA,vB,vC;in float vFade;flat in float vHi;flat in float vCut;flat in vec4 vTint;uniform float uCutY;uniform vec4 uCutN;
 uniform vec3 uEye;uniform vec3 uSH[9];uniform float uStill,uSeed,uLamp,uTime;uniform sampler2D uEnv;uniform sampler2DArray uTex;uniform sampler2D uScreen,uPcb;
 uniform vec3 uHiC;
 out vec4 oC;
@@ -248,7 +248,7 @@ vec3 detail(vec3 n,float layer,float sc,float st,out float h){
 
 const FS_OPAQUE = FS_LIB + /* glsl */`
 void main(){
-  if(vCut>.5&&vL.y<uCutY)discard;
+  if(vCut>.5&&(vL.y<uCutY||dot(vP,uCutN.xyz)>uCutN.w))discard;
   if(vFade<.998){float h=hash(vec3(gl_FragCoord.xy,uSeed*61.7));if(h>vFade)discard;}
   vec3 Ng=normalize(vN),V=normalize(uEye-vP);
   if(!gl_FrontFacing)Ng=-Ng;
@@ -361,10 +361,18 @@ in vec3 vP,vN;flat in vec3 vC;uniform vec3 uEye;uniform float uGhost;uniform vec
 void main(){vec3 V=normalize(uEye-vP);float nv=abs(dot(normalize(vN),V)),e=pow(1.-nv,4.);
   vec3 c=mix(vC*1.3+.04,uGhC,.36+.44*e);float a=(.010+.66*e)*uGhost;oC=vec4(c*a,a);}`;
 
+// where a solid part is cut open, you look at the inside of its far wall. Painted flat, that wall reads as the cut face
+const VS_CAP = COMMON + XFORM + /* glsl */`
+in vec3 position;in vec2 aN;in vec2 aP;uniform mat4 uVP;uniform vec4 uMA[NM];out vec3 vP;out float vY;flat out vec3 vC;
+void main(){Xf x=part(position,aN,aP.x);vP=x.p;vY=position.y;vC=uMA[int(aP.y+.5)].rgb;gl_Position=x.fade<=.5||x.cut<.5?vec4(2.,2.,2.,1.):uVP*vec4(x.p,1.);}`;
+const FS_CAP = COMMON + /* glsl */`
+in vec3 vP;in float vY;flat in vec3 vC;uniform float uCutY;uniform vec4 uCutN;uniform vec3 uCapC;out vec4 oC;
+void main(){if(vY<uCutY||dot(vP,uCutN.xyz)>uCutN.w)discard;oC=vec4(vC*uCapC,1.);}`;
+
 const VS_DEPTH = COMMON + XFORM + /* glsl */`
-in vec3 position;in vec2 aN;in vec2 aP;uniform mat4 uVP;uniform float uCut;out float vY;flat out float vCut;
-void main(){Xf x=part(position,aN,aP.x);vY=position.y;vCut=x.cut;gl_Position=x.fade<=uCut?vec4(2.,2.,2.,1.):uVP*vec4(x.p,1.);}`;
-const FS_DEPTH = `precision highp float;in float vY;flat in float vCut;uniform float uCutY;out vec4 o;void main(){if(vCut>.5&&vY<uCutY)discard;o=vec4(1.);}`;
+in vec3 position;in vec2 aN;in vec2 aP;uniform mat4 uVP;uniform float uCut;uniform vec4 uCutN;out vec2 vY;flat out float vCut;
+void main(){Xf x=part(position,aN,aP.x);vY=vec2(position.y,dot(x.p,uCutN.xyz));vCut=x.cut;gl_Position=x.fade<=uCut?vec4(2.,2.,2.,1.):uVP*vec4(x.p,1.);}`;
+const FS_DEPTH = `precision highp float;in vec2 vY;flat in float vCut;uniform float uCutY;uniform vec4 uCutN;out vec4 o;void main(){if(vCut>.5&&(vY.x<uCutY||vY.y>uCutN.w))discard;o=vec4(1.);}`;
 
 // every vertex becomes one texel that averages the light it receives
 const VS_VLIGHT = COMMON + XFORM + /* glsl */`
@@ -566,7 +574,7 @@ export class Engine {
       uHiC: { value: V3(.10, .55, 1.0) }, uScr: { value: V3(.348, .747, .223) }, uPhi: { value: 1 },
       uBg0: { value: V3(.330, .326, .320) }, uBg1: { value: V3(.150, .149, .148) }, uBg2: { value: V3(.4, .4, .4) },
       uMA: { value: [] }, uMB: { value: [] }, uMC: { value: [] },
-      uCutY: { value: 0 }, uGhost: { value: 0 }, uGhC: { value: V3(.95, .96, 1) },
+      uCutY: { value: -99 }, uCutN: { value: new THREE.Vector4(0, 0, 0, 1) }, uGhost: { value: 0 }, uGhC: { value: V3(.95, .96, 1) },
       uGround: { value: new THREE.Vector4(0, 0, 1, 0) }, uGrid: { value: 0 }, uTrack: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 1, 0)) }, uBend: { value: [0, 0, 0, 0] }, uTrackC: { value: V3(.75, .06, .07) },
     };
     // unoccluded floor irradiance, to normalise the floor map
@@ -616,17 +624,22 @@ export class Engine {
     this.one = new THREE.Scene(); this.one.matrixAutoUpdate = false;
     this.bl = [rt(64, 64), rt(64, 64)]; this.extra = [];
     this.mGhost = mat(D + VS_GHOST, FS_GHOST, { m: { side: THREE.DoubleSide, transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } });
+    this.mCap = mat(D + VS_CAP, FS_CAP, { u: { uCapC: { value: V3(.42, .42, .43) } }, m: { side: THREE.BackSide } }); this.glass_ = {}; this.caps_ = {};
     this.mGhostZ = mat(D + VS_GHOST, FS_GHOST, { m: { side: THREE.DoubleSide, colorWrite: false } });
   }
-  /* parts to draw as a glass shell */
-  setGhost(list) {
-    const key = list.join(); if (key === this.ghKey) return; this.ghKey = key; let n = 0; for (const i of list) n += this.leaves[i].r[0][1] + this.leaves[i].r[1][1];
-    if (this.ghG) { for (const k of ['position', 'aN', 'aP']) this.ghG.deleteAttribute(k); this.ghG.dispose(); }      // the buffers themselves stay: the car uses them too
-    if (!n) { this.ghG = null; return; }
+  /* some parts of the car as a mesh of their own, on the same buffers */
+  subset(keep, list, material) {
+    const key = list.join(); if (key === (keep.key || '')) return keep.mesh; keep.key = key; let n = 0; for (const i of list) n += this.leaves[i].r[0][1] + this.leaves[i].r[1][1];
+    if (keep.geo) { for (const k of ['position', 'aN', 'aP']) keep.geo.deleteAttribute(k); keep.geo.dispose(); keep.geo = null; }      // the buffers themselves stay: the car uses them too
+    if (!n) return keep.mesh = null;
     const X = new Uint32Array(n); let w = 0; for (const i of list) for (let c = 0; c < 2; c++) { const [o, m] = this.leaves[i].r[c]; if (m) { X.set(this.IX[c].subarray(o, o + m), w); w += m; } }
-    const g = this.ghG = new THREE.BufferGeometry(); g.setAttribute('position', this.aPos); g.setAttribute('aN', this.aNor); g.setAttribute('aP', this.aPar); g.setIndex(new THREE.BufferAttribute(X, 1)); g.boundingSphere = new THREE.Sphere(V3(), 1e5);
-    if (!this.gh) { this.gh = new THREE.Mesh(g, this.mGhost); this.gh.frustumCulled = false; this.gh.matrixAutoUpdate = false; } this.gh.geometry = g;
+    const g = keep.geo = new THREE.BufferGeometry(); g.setAttribute('position', this.aPos); g.setAttribute('aN', this.aNor); g.setAttribute('aP', this.aPar); g.setIndex(new THREE.BufferAttribute(X, 1)); g.boundingSphere = new THREE.Sphere(V3(), 1e5);
+    const mesh = keep.mesh = new THREE.Mesh(g, material); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; return mesh;
   }
+  /* parts to draw as a glass shell */
+  setGhost(list) { this.gh = this.subset(this.glass_, list, this.mGhost); }
+  /* parts that are cut lengthwise and need their cut faces closed */
+  setCaps(list) { this.caps = this.subset(this.caps_, list, this.mCap); }
 
   floorE() { const s = this.dome.sh, l = (a) => .2126 * a[0] + .7152 * a[1] + .0722 * a[2]; // integrate L*cos directly
     let e = 0; const NT = 64, NP = 128; for (let i = 0; i < NT; i++) for (let j = 0; j < NP; j++) { const z = (i + .5) / NT, r = Math.sqrt(1 - z * z), p = (j + .5) / NP * 6.283185; e += l(studioJS([0, 0, .7], [r * Math.cos(p), r * Math.sin(p), z])) * z; } return e * 2 * Math.PI / (NT * NP); }
@@ -706,9 +719,9 @@ export class Engine {
     if (this.uFl.uMir.value > .5 && !(this.lean && !still && (this.tock = !this.tock))) { this.car.material = this.mMirror; this.gls.material = this.mMirGlass; r.setRenderTarget(this.mir); r.setClearColor(0, 0); r.clear(true, true, false); this.draw(this.car, null, this.mir); this.draw(this.gls, null, this.mir); this.car.material = this.mMain; this.gls.material = this.mGlass; }
     this.uFl.uMirror.value = this.mir.texture; this.uFl.uRes.value.set(target.width, target.height);
     r.setRenderTarget(target); r.setClearColor(0, 1); r.clear(true, true, false);
-    this.full(this.mBg, target); this.draw(this.floor, null, target); this.draw(this.car, null, target); this.draw(this.gls, null, target);
+    this.full(this.mBg, target); this.draw(this.floor, null, target); this.draw(this.car, null, target); if (this.caps) this.draw(this.caps, null, target); this.draw(this.gls, null, target);
     for (const m of this.extra) if (m.visible) this.draw(m, null, target);
-    if (this.ghG && U.uGhost.value > .003) { this.gh.material = this.mGhostZ; this.draw(this.gh, null, target); this.gh.material = this.mGhost; this.draw(this.gh, null, target); }
+    if (this.gh && U.uGhost.value > .003) { this.gh.material = this.mGhostZ; this.draw(this.gh, null, target); this.gh.material = this.mGhost; this.draw(this.gh, null, target); }
   }
   bloom(tex) { this.uBl.uT.value = tex; this.uBl.uTh.value = 1.5; this.uBl.uD.value.set(.5 / this.bl[0].width, 0); this.full(this.mBlur, this.bl[0]); this.uBl.uT.value = this.bl[0].texture; this.uBl.uTh.value = 0; this.uBl.uD.value.set(0, 1 / this.bl[0].height); this.full(this.mBlur, this.bl[1]); this.uBl.uT.value = this.bl[1].texture; this.uBl.uD.value.set(1 / this.bl[0].width, 0); this.full(this.mBlur, this.bl[0]); this.uBl.uT.value = this.bl[0].texture; this.uBl.uD.value.set(0, 1 / this.bl[0].height); this.full(this.mBlur, this.bl[1]); }
   output(a, b, mix) { this.uOut.uA.value = a; this.uOut.uB.value = b; this.uOut.uMix.value = mix; this.uOut.uBl.value = this.bl[1].texture; this.full(this.mOut, null); }
@@ -748,7 +761,7 @@ export class Engine {
   presample(n) { this.setCam(); for (let i = 0; i < n; i++) this.sample(0); }
   /* bright or dark studio: floor and backdrop change, the softboxes stay */
   studio(night) {
-    const U = this.U; if (night) { U.uFloorC.value.set(.105, .105, .110); U.uBg0.value.set(.030, .030, .032); U.uBg1.value.set(.008, .008, .009); } else { U.uFloorC.value.set(.52, .515, .505); U.uBg0.value.set(.330, .326, .320); U.uBg1.value.set(.150, .149, .148); }
+    const U = this.U; this.dark = night; if (night) { U.uFloorC.value.set(.105, .105, .110); U.uBg0.value.set(.030, .030, .032); U.uBg1.value.set(.008, .008, .009); } else { U.uFloorC.value.set(.52, .515, .505); U.uBg0.value.set(.330, .326, .320); U.uBg1.value.set(.150, .149, .148); }
     this.buildEnv(); this.stillN = 0;
   }
   relight() { this.count = Math.min(this.count, 6); this.stillN = 0; }

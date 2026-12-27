@@ -2,9 +2,10 @@
 
     python3 model/heat_cycle.py
 
-The refrigerant is real R1234yf (CoolProp's equations of state). The sizes of the compressor and the heat exchangers are my estimates,
-because Tesla doesn't publish them; with them the results fall in the range measured on this system (a coefficient of performance of
-about 4 to 6 at low load and 2 to 4 near full load).
+The refrigerant is real R1234yf (CoolProp's equations of state). Tesla doesn't publish the sizes of the compressor and the heat exchangers.
+Here they are chosen so that heating matches what a laboratory measured on a 2022 Model 3 Long Range (World Electric Vehicle Journal 17,
+168, 2026): the heat the cabin needs, and how much electricity that takes once the car is warm, at -10, -7 and 0 C. Cooling uses the same
+compressor and has no such measurement behind it.
 
 Steady state only. Two unknowns, the evaporating and the condensing temperature, follow from two balances: what the refrigerant picks up
 in the cold heat exchanger must equal what that exchanger can pass at that temperature, and the same on the hot side.
@@ -23,12 +24,12 @@ from paths import WEB
 F = "R1234yf"
 K = 273.15
 SWEPT = 34e-6  # m3 per turn of the scroll
-MOTOR = 0.92  # compressor motor and its inverter
-AIR = dict(heat=0.100 * 1006, cabin=0.135 * 1006)  # W/K of the air through the climate unit: 0.10 kg/s to heat, 0.135 to cool
+MOTOR = 0.87  # compressor motor and its inverter
+AIR = dict(heat=0.070 * 1006, cabin=0.135 * 1006)  # W/K of the air through the climate unit: 0.07 kg/s to heat, 0.135 to cool
 CABIN = 22.0
 E_COND, E_EVAP, WET = 0.88, 0.80, 0.75  # effectiveness of the two cores; share of the cooling that lowers the temperature rather than drying the air
 COOL = dict(chiller=(560, 0.80), lcc=(700, 0.865), battery=(850, 0.75))  # W/K of the coolant stream, effectiveness
-RADIATOR = 600.0  # W per K between the coolant that enters it and the outside air, fan and airstream together
+RADIATOR = dict(heat=300.0, cabin=600.0, battery=600.0)  # W per K between the coolant that enters it and the outside air: half as much in winter, with cold thick coolant and frost
 DRIVE_HEAT = 500.0  # W from motors and inverters at a steady cruise
 BATTERY_UA = 1500.0
 PACK_R = 0.031  # ohms, warm
@@ -45,7 +46,8 @@ def cycle(te, tc, rpm, sub=5.0, sup=2.0):
     h1, s1, d1 = (props(q, "P", lo, "T", te + sup + K) for q in "HSD")
     ideal = props("H", "P", hi, "S", s1)
     fill = np.clip(0.97 - 0.035 * (r - 1), 0.55, 0.97)
-    good = np.clip(0.74 - 0.016 * (r - 2.8) ** 2 - 0.05 * np.exp(-rpm / 1200), 0.45, 0.74)
+    # share of the work that ideal compression would need: best near a pressure ratio of 3, and falling as the ratio grows in the cold
+    good = np.clip(0.66 - 0.03 * max(r - 3, 0) - 0.04 * max(2.4 - r, 0) - 0.08 * np.exp(-rpm / 1200), 0.35, 0.66)
     h2 = h1 + (ideal - h1) / good
     h3 = props("H", "P", hi, "T", tc - sub + K)
     m = SWEPT * rpm / 60 * d1 * fill
@@ -76,15 +78,15 @@ def steady(kind, out, rpm):
     c_ch, e_ch = COOL["chiller"]
     c_l, e_l = COOL["lcc"]
     c_b, e_b = COOL["battery"]
-    air = AIR.get(kind)
+    air, rad = AIR.get(kind), RADIATOR[kind]
     air_in = (0.4 * out + 0.6 * CABIN) if kind == "heat" else (0.3 * out + 0.7 * (CABIN + 1))
 
     def cold(te):
         """heat the cold side can deliver at te, and the stream temperatures around it"""
         if kind == "heat":  # chiller, fed by coolant that comes from the radiator and the motors
             # q = e C (ti - te), q = R (out - to) + drive, to = ti - q/C
-            a = np.array([[1, -e_ch * c_ch], [1 - RADIATOR / c_ch, RADIATOR]])
-            q, ti = np.linalg.solve(a, [-e_ch * c_ch * te, RADIATOR * out + DRIVE_HEAT])
+            a = np.array([[1, -e_ch * c_ch], [1 - rad / c_ch, rad]])
+            q, ti = np.linalg.solve(a, [-e_ch * c_ch * te, rad * out + DRIVE_HEAT])
             return q, ti, ti - q / c_ch
         if kind == "cabin":
             dry = E_EVAP * air * (air_in - te)
@@ -101,8 +103,8 @@ def steady(kind, out, rpm):
             return q, air_in, air_in + q / air
         # liquid-cooled condenser, its coolant cooled by the radiator: q = e C (tc - ti), q + drive = R (to - out), to = ti + q/C
         d = DRIVE_HEAT if kind == "cabin" else 0
-        a = np.array([[1, e_l * c_l], [1 - RADIATOR / c_l, -RADIATOR]])
-        q, ti = np.linalg.solve(a, [e_l * c_l * tc, -RADIATOR * out - d])
+        a = np.array([[1, e_l * c_l], [1 - rad / c_l, -rad]])
+        q, ti = np.linalg.solve(a, [e_l * c_l * tc, -rad * out - d])
         return q, ti, ti + q / c_l
 
     def miss(x):
@@ -135,9 +137,10 @@ def steady(kind, out, rpm):
 
 
 def need(kind, out):
-    """W the cabin asks for: through walls and glass, with fresh air, less people and sun; for the battery, what 170 kW of charging makes"""
+    """W the cabin asks for: through walls and glass and with fresh air; for the battery, what 170 kW of charging makes.
+    Heating: the same laboratory's car with a plain electric heater settled at about 2.7 kW at -10 C and 2.1 kW at 0 C"""
     if kind == "heat":
-        return max(300, 95 * (CABIN - out) - 250)
+        return 75 * (CABIN - out) + 350
     if kind == "cabin":
         return max(500, (95 * (out - CABIN) + 900) / WET)
     return PACK_R * (170e3 / 355) ** 2

@@ -8,7 +8,7 @@ import { Play } from './play.js';
 
 const $ = (i) => document.getElementById(i), rad = Math.PI / 180, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const canvas = $('view'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, touch = matchMedia('(pointer:coarse)').matches;
-const BYTES = 9891252;                              // size of the geometry file, for the progress bar
+const BYTES = 9921188;                              // size of the geometry file, for the progress bar
 const fail = (t) => { $('msg').textContent = t; $('bar').parentNode.hidden = true; };
 
 const NEW = new URL(import.meta.url).search;       // the ?v= of this file: the data is asked for with the same number
@@ -141,6 +141,7 @@ function start(e, man, table) {
   const play = new Play({ e, a, man, table, id, show, goalOpen, get, unpack, gunzip, $, focus: () => focus, inSight, wide: () => W >= H,
     aim: (az, el) => { T.az = near360(az, C.az); T.el = el; zoom = 1; pan = [0, 0, 0]; openRate = 4.2; rate = calm ? 60 : 2.6; },
     safe: () => safe, arrived: () => ['car', 'dur', 'dur_sta', 'dur_rot', 'dur_dif', 'duf', 'duf_dif', 'thermal', 'cabin', 'hvac', 'th_comp', 'th_man', 'th_oct'].every(s => open[id(s)] < .004),
+    dim: (on) => { if (on ? !nightly && !e.dark : nightly) { nightly = on; studio(on); } },
     page: () => { sel = -1; ui(); layout(); }, back: () => { sel = -1; const keep = new Set(a.path(focus)); N.forEach((n, j) => { show[j] = n.p >= 0 && keep.has(n.p) && !keep.has(j) && n.p !== focus ? 0 : 1; }); if (focus) { const v = bestView(focus); T.az = near360(v.az, C.az); T.el = v.el; } else { T.az = near360(goalOpen[0] > .3 ? 38 : 36, C.az); T.el = goalOpen[0] > .3 ? 15 : 9; } openRate = 3.4; rate = calm ? 60 : 2.6; ui(); layout(); } });
   addEventListener('keydown', (k) => {
     if (k.key === 'Escape') { if (asker) hush(true); else if (popUp()) pop(null); else if (sel >= 0) { sel = -1; ui(); } else if (focus) go(N[focus].p); }
@@ -151,8 +152,8 @@ function start(e, man, table) {
   /* ------------------------------------------------ light */
   let relit = false; const press = (x, y, on) => { $(x).setAttribute('aria-pressed', on); $(y).setAttribute('aria-pressed', !on); };
   $('turn').addEventListener('input', (v) => { e.rigA = v.target.value * rad; v.target.style.setProperty('--p', (+v.target.value + 180) / 3.6 + '%'); relit = true; });
-  const studio = (night) => { e.studio(night); press('night', 'day', night); relit = true; };
-  $('day').onclick = () => studio(false); $('night').onclick = () => studio(true);
+  let nightly = false; const studio = (night) => { e.studio(night); press('night', 'day', night); relit = true; };      // nightly: a view of Play has turned the lights down
+  $('day').onclick = () => { nightly = false; studio(false); }; $('night').onclick = () => { nightly = false; studio(true); };
   let lampGoal = .07; const lamps = (on) => { lampGoal = on ? 1 : .07; press('lon', 'loff', on); }; $('lon').onclick = () => lamps(true); $('loff').onclick = () => lamps(false);
   const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches; };
   let themed = null; const followTheme = () => { const d = dark(); if (d !== themed) { themed = d; studio(d); } };

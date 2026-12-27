@@ -2,6 +2,7 @@
 
 import numpy as np, functools
 import motor_geom as MG
+import front_geom as FG
 from geom import *
 from tree import Node, refine
 from shapely.geometry import Polygon, LineString, Point, box as sbox, MultiPolygon
@@ -133,7 +134,7 @@ def windings(L, lead=0.034):
 
     # one of each, then rotate
     crown = M()
-    for r0, r1 in ((rad[0], rad[1]), (rad[2], rad[3])):
+    for r0, r1 in ((rad[1], rad[0]), (rad[3], rad[2])):  # the inner bar of each pair leans the other way
         P = []
         n = 9
         for i in range(n):
@@ -145,7 +146,7 @@ def windings(L, lead=0.034):
         crown = crown + bar(P, sec)
     ends = M()
     for k, r in enumerate(rad):
-        s = 1 if k % 2 == 0 else -1
+        s = -1 if k % 2 == 0 else 1
         P = [pol(r, 0, H - 0.002), pol(r, 0, H + 0.005)]
         for i in range(1, 6):
             t = i / 5
@@ -244,25 +245,23 @@ def liners(L):
 
 # ================================================================ rotors
 def rotor_pm(L, r=MG.RRO):
-    """six poles, each with one V of magnets and pockets of air at their ends"""
-    hole = []
-    mags = []
+    """six poles, each with one V of magnets and pockets of air at their ends. Four blocks: the two in the middle sit half a slot further round"""
     m = Polygon(MG.magnet())
-    air = [Polygon(q).buffer(0.00005) for q in MG.pockets()]
-    for k in range(6):
-        for s in (1, -1):
-            place = lambda g: affinity.rotate(affinity.scale(g, 1, s, origin=(0, 0)), 60 * k, origin=(0, 0))
-            hole.append(place(unary_union([m.buffer(0.00012, join_style=2), *air])))
-            mags.append(place(m))
-        hole.append(affinity.rotate(Point(MG.HOLE_R, 0).buffer(MG.HOLE, 7), 60 * k, origin=(0, 0)))
-    core = Point(0, 0).buffer(r, 45).difference(Point(0, 0).buffer(MG.RRI, 24)).difference(unary_union(hole))
-    t, b, s = extrude(core, L, 0.0004, 'lamination', -L / 2, 24, 1, split=True)
-    core = (t + b + refine(s, L / 4)).xf(XZ)
-    mg = M()
-    for q in mags:
-        for i in range(4):
-            y0 = -L / 2 + L * i / 4
-            mg = mg + exty(q, y0 + 0.0006, y0 + L / 4 - 0.0006, 0.0005, 'magnet', 30, 1)
+    air = [Polygon(q).buffer(0.00005, join_style=2) for q in MG.pockets()]
+    core, mg = M(), M()
+    for i in range(4):
+        turn = -np.degrees(MG.SKEW) / 2 * (1 if i in (1, 2) else -1)  # angles run the other way round here than in the field calculation
+        y0, y1 = -L / 2 + L * i / 4, -L / 2 + L * (i + 1) / 4
+        hole = []
+        for k in range(6):
+            for s in (1, -1):
+                place = lambda g: affinity.rotate(affinity.scale(g, 1, s, origin=(0, 0)), 60 * k + turn, origin=(0, 0))
+                hole.append(place(unary_union([m.buffer(0.00012, join_style=2), *air])))
+                mg = mg + exty(place(m), y0 + 0.0006, y1 - 0.0006, 0.0005, 'magnet', 30, 1)
+            hole.append(affinity.rotate(Point(MG.HOLE_R, 0).buffer(MG.HOLE, 7), 60 * k + turn, origin=(0, 0)))
+        ring = Point(0, 0).buffer(r, 45).difference(Point(0, 0).buffer(MG.RRI, 24)).difference(unary_union(hole))
+        t, b, s = extrude(ring.simplify(0.00001), L / 4 - 0.00004, 0, 'lamination', y0, 24, 1, split=True)
+        core = core + (t + b + s).xf(XZ)
     ep = M()
     for s in (1, -1):
         y = s * (L / 2 + 0.0035)
@@ -276,33 +275,64 @@ def rotor_pm(L, r=MG.RRO):
     return core, mg, ep
 
 
-def rotor_im(L, r=MG.RRO, n=44):
-    """induction rotor: laminations with a cast copper cage"""
-    slots = unary_union(
-        [
-            affinity.rotate(sbox(0.0560, -0.0021, 0.0742, 0.0021).buffer(-0.0008).buffer(0.0008, quad_segs=2), 360 * k / n, origin=(0, 0))
-            for k in range(n)
-        ]
-    )
-    core = (
-        Point(0, 0)
-        .buffer(r, 44)
-        .difference(Point(0, 0).buffer(MG.RRI, 24))
-        .difference(slots)
-        .difference(unary_union([affinity.rotate(Point(0.0455, 0).buffer(0.0046, 7), 60 * k, origin=(0, 0)) for k in range(6)]))
-    )
-    t, b, s = extrude(core, L, 0.0004, 'lamination', -L / 2, 24, 1, split=True)
-    core = (t + b + refine(s, L / 3)).xf(XZ)
-    one = exty(sbox(0.0563, -0.0018, 0.0739, 0.0018), -L / 2 - 0.004, L / 2 + 0.004, 0.0006, 'copper', 30, 1)
-    cage = M()
-    for k in range(n):
-        cage = cage + one.rot('y', 360 * k / n)
+# ---- the front motor: four poles, round wire, a cage of cast aluminium
+def stator_im(L):
+    ring = Point(0, 0).buffer(FG.RSO, 54).difference(Point(0, 0).buffer(FG.RSI, 60))
+    cut = [affinity.rotate(Polygon(FG.slot()), 360 * i / FG.NS, origin=(0, 0)) for i in range(FG.NS)]
+    cut += [affinity.rotate(Point(FG.RSO + 0.0004, 0).buffer(0.0038, 6), 60 * i + 15, origin=(0, 0)) for i in range(6)]
+    top, bot, side = extrude(ring.difference(unary_union(cut)), L, 0.0004, 'lamination', -L / 2, 24, 1, split=True)
+    return (top + bot + refine(side, L / 3 * 1.05)).xf(XZ)
+
+
+def liners_im(L):
+    o = M()
+    s = Polygon(FG.slot()).intersection(sbox(FG.SLOT_IN + 0.0004, -0.01, FG.SLOT_OUT - 0.0001, 0.01)).buffer(-0.00005)
+    e = exty(s.difference(s.buffer(-0.00028)), -L / 2 - 0.004, L / 2 + 0.004, 0, 'insulation', 30)
+    for i in range(FG.NS):
+        o = o + e.rot('y', 360 * i / FG.NS)
+    return o
+
+
+def windings_im(L, lead=0.0165):
+    """bundles of round wire: every coil runs from the inner half of one slot to the outer half of the slot twelve further on"""
+    H = L / 2
+    mid = [np.array(FG.wires(k))[:, 0] for k in (0, 1)]
+    r0, r1 = (mid[0].min() + mid[0].max()) / 2, (mid[1].min() + mid[1].max()) / 2 - 0.0004
+    pitch = np.radians(FG.PITCH * 360 / FG.NS)
+    one = M()
+    for k in (0, 1):
+        one = one + exty(Polygon(FG.wires(k)), -H - 0.007, H + 0.007, 0, 'copper', 30, 1)
     for s in (1, -1):
-        y = s * (L / 2 + 0.0095)
-        cage = cage + cyl(0.0742, 0.013, 88, 0.0018, 'copper', 'y', (0, y, 0), rin=0.0545)
-        for k in range(11):
-            a = 2 * np.pi * k / 11
-            cage = cage + rbox(0.012, 0.008, 0.0035, 0.0010, 'copper', (0.0645, y + s * 0.009, 0)).rot('y', 360 * k / 11)
+        P = []
+        for t in np.linspace(0, 1, 13):
+            a, w = -pitch * t, 0.5 - 0.5 * np.cos(np.pi * np.clip((t - 0.30) / 0.40, 0, 1))
+            r = r0 + (r1 - r0) * w + 0.0012 * np.sin(np.pi * t)
+            P.append((r * np.cos(a), s * (H + 0.006 + lead * np.sin(np.pi * t) ** 0.62), r * np.sin(a)))
+        P = [(r0, s * (H + 0.001), 0)] + P + [(r1 * np.cos(-pitch), s * (H + 0.001), r1 * np.sin(-pitch))]
+        one = one + tube(P, 0.0031, 6, 'copper', 18, False)
+    o = M()
+    for i in range(FG.NS):
+        o = o + one.rot('y', 360 * i / FG.NS)
+    return o
+
+
+def rotor_im(L, r=FG.RRO):
+    """induction rotor: steel sheets with 74 closed slots, filled with aluminium that joins into a ring at each end"""
+    q = Polygon(FG.bar(4))
+    slots = unary_union([affinity.rotate(q.buffer(0.00004, join_style=2), 360 * k / FG.NB, origin=(0, 0)) for k in range(FG.NB)])
+    core = Point(0, 0).buffer(r, 56).difference(Point(0, 0).buffer(FG.RRI, 24)).difference(slots)
+    t, b, s = extrude(core, L, 0, 'lamination', -L / 2, 24, 1, split=True)
+    core = (t + b + refine(s, L / 2)).xf(XZ)
+    one = exty(q, -L / 2 - 0.002, L / 2 + 0.002, 0, 'cast_al', 30, 1)
+    cage = M()
+    for k in range(FG.NB):
+        cage = cage + one.rot('y', 360 * k / FG.NB)
+    w, r0, r1 = FG.RING
+    for s in (1, -1):
+        y = s * (L / 2 + 0.0008 + w / 2)
+        cage = cage + cyl(r1, w, 88, 0.0018, 'cast_al', 'y', (0, y, 0), rin=r0)
+        for k in range(11):  # pins that stir the oil and take balance washers
+            cage = cage + rbox(0.011, 0.007, 0.0032, 0.0010, 'cast_al', ((r0 + r1) / 2, y + s * (w / 2 + 0.0022), 0)).rot('y', 360 * k / 11)
     return core, cage
 
 
@@ -891,10 +921,10 @@ def drive_unit(tag, O, side, label, stack=0.134, pm=True, ym=-0.075, up=-0.022, 
 
     first = 'cov' not in _SH  # the front unit reuses gearbox, inverter and ancillaries
     cov = _SH.setdefault('cov', cov)
-    core = at(stator_core(stack))
-    wd = at(windings(stack))
+    core = at(stator_core(stack) if pm else stator_im(stack))
+    wd = at(windings(stack) if pm else windings_im(stack))
     tm = at(terminals(stack))
-    ln = at(liners(stack))
+    ln = at(liners(stack) if pm else liners_im(stack))
     shaft = at(rotor_shaft(stack, y1 - ym) + input_pinion(y1 - ym))
     p = tag
     brg, kb = DD.bearing_nodes(
@@ -911,7 +941,7 @@ def drive_unit(tag, O, side, label, stack=0.134, pm=True, ym=-0.075, up=-0.022, 
         rc, cg = rotor_im(stack)
         rot = [
             Node(p + '_rcore', 'Rotor laminations', at(rc), off=(0, 0, 0), info='rotor_core_im'),
-            Node(p + '_cage', 'Copper cage', at(cg), off=(0, 0.21, 0), info='cage'),
+            Node(p + '_cage', 'Aluminum cage', at(cg), off=(0, 0.21, 0), info='cage'),
         ]
     rot += [
         Node(p + '_shaft', 'Shaft and input gear', shaft, off=(0, -0.40, 0), info='shaft'),
@@ -1001,9 +1031,9 @@ def drive_unit(tag, O, side, label, stack=0.134, pm=True, ym=-0.075, up=-0.022, 
                 info='stator',
                 off=(0, 0.0, 0),
                 ch=[
-                    Node(p + '_core', 'Stator laminations', core, off=(0, 0, 0), info='stator_core'),
+                    Node(p + '_core', 'Stator laminations', core, off=(0, 0, 0), info='stator_core' if pm else 'stator_core_f'),
                     Node(p + '_lin', 'Slot insulation', ln, off=(0, 0.18, 0), info='slot_liner'),
-                    Node(p + '_wind', 'Copper windings', wd, off=(0, 0.39, 0), info='windings'),
+                    Node(p + '_wind', 'Copper windings', wd, off=(0, 0.39, 0), info='windings' if pm else 'windings_f'),
                     Node(p + '_term', 'Phase terminals', tm, off=(0, 0.50, 0), info='terminals'),
                 ],
             ),

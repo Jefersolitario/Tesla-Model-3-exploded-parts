@@ -23,12 +23,12 @@ function serve() {
 }
 
 // setup: script to run before the page's own, for example to stop its draw loop
-export async function open({ width = 390, height = 760, setup = '' } = {}) {
+export async function open({ width = 390, height = 760, dpr = 1, setup = '' } = {}) {
   const server = await serve();
   const args = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
   if (process.getuid?.() === 0) args.push('--no-sandbox'); // Chrome refuses to start as root without it
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args });
-  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, hasTouch: true, isMobile: true, colorScheme: 'light' });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e.stack || e)));

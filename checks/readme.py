@@ -27,6 +27,7 @@ def defined(lines, name):
         rf"^{n}\b.*?=[^=]",
         rf"^\s+(async )?(def )?{n} ?\([^;]*\)( -> [^:]+)? ?[:{{]",  # inside a class
         rf"^const .*?\b{n} = ",
+        rf"^(static )?(inline )?(double|void|int) {n}\(",  # C
     )
     for way in ways[2:3] if first else ways:
         for k, line in enumerate(lines[first:], first + 1):

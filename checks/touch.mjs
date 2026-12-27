@@ -137,9 +137,19 @@ await page.locator('#knobs input').nth(1).fill('-340');
 await wait(1500);
 r1 = await run();
 ok('negative torque makes it a generator', r1.reads[0].includes('−'), r1.reads);
+// the same field in space: the near half gone, its lines left, in a dark studio
+await page.locator('#knobs input').nth(1).fill('200');
+await page.locator('#views button', { hasText: 'In 3D' }).tap();
+await page.waitForFunction(() => { const S = window.viewer.play.space; return S && S.meshes.every((m) => m.visible) && S.fade.value > 0.9; }, null, { timeout: 180000, polling: 200 });
+const deep = () => page.evaluate(() => { const v = window.viewer, p = v.play, S = p.space; let far = 0; for (let i = 2; i < S.px.length; i += 4) far = Math.max(far, S.px[i]); return { dark: !!v.e.dark, disc: p.disc.visible, turn: S.th.value[0], reach: far, lines: S.lines, reads: [...document.querySelectorAll('#reads div')].map((d) => d.textContent), caps: !!v.e.caps }; });
+const near = await deep();
+await wait(1500);
+const later = await deep();
+ok('In 3D shows the lines past the ends, turning with the rotor, in a dark studio', later.dark && !later.disc && later.caps && later.turn !== near.turn && later.reach > 0.008 && later.reach < 0.06 && /0\.\d+/.test(later.reads[3]), later);
 await page.locator('#views button', { hasText: 'Electric field' }).tap();
 await wait(1500);
 r1 = await run();
+ok('the other views get the light back', await page.evaluate(() => !window.viewer.e.dark && !window.viewer.e.caps && !window.viewer.play.space.meshes[0].visible));
 ok('the electric field has its own colors', r1.view === 'e' && r1.disc && r1.legend, r1);
 await page.locator('#views button', { hasText: 'Gears' }).tap();
 await wait(2000);
@@ -156,6 +166,22 @@ ok('the path at the top leads back to the whole car', s.focus === 'car', s);
 await rest();
 
 // ---- play: the differential
+// ---- play: the front motor
+await goTo('duf');
+await page.tap('#play');
+await page.waitForFunction(() => window.viewer.play.fdisc?.visible, null, { timeout: 180000, polling: 200 });
+const cage = () => page.evaluate(() => { const p = window.viewer.play, f = p.ff; return { view: p.view, beta: p.drive.beta, rotor: p.motion.s.front, sum: f.i.reduce((a, b) => a + b), mode: f.k.uMode.value, reads: [...document.querySelectorAll('#reads div')].map((d) => d.textContent) }; });
+const c0 = await cage();
+await wait(2500);
+const c1 = await cage();
+ok('the front motor turns, and its field slips ahead of the rotor', c1.view === 'b' && c1.rotor < c0.rotor && c1.beta > c0.beta && c1.beta - c0.beta < 1 && /Slip.*\d/.test(c1.reads[2]), [c0, c1]);
+await page.locator('#views button', { hasText: 'Currents' }).tap();
+await wait(1500);
+const c2 = await cage();
+ok('Currents shows what flows through the bars', c2.mode === 1 && /In one bar\d+/.test(c2.reads[1].replace(/\s/g, ' ')), c2);
+await page.tap('#play');
+await wait(800);
+
 await goTo('dur_dif');
 await page.tap('#play');
 await wait(1500);

@@ -10,15 +10,20 @@ Press **Play** and the parts go back together and run:
 | Open | Play shows |
 | --- | --- |
 | The whole car | A demo drive with the body turned to glass, or take over speed and steering yourself. |
-| Rear drive unit | The motor cut open with its magnetic field, its electric field, or the gears. Set speed and torque; below zero it is a generator. |
+| Rear drive unit | The motor cut open with its magnetic field, the same field in three dimensions, its electric field, or the gears. Set speed and torque; below zero it is a generator. |
+| Front drive unit | An induction motor: the turning field, the currents it drives through the rotor's bars, and the slip between the two. |
 | Final drive and differential | How the small gears let one wheel turn faster in a bend, and what happens when one wheel stands on ice. |
 | Heat pump | Refrigerant and coolant moving through the pipes, colored by temperature, with the pressure and heat content of the cycle. Heat the cabin, cool it, or cool the battery. |
 | Steering rack or steering wheel | Steering wheel, shaft, rack, tie rods and front wheels as one linkage. |
 | Suspension, half shaft, wheel, compressor | Links over bumps, joints that bend while they turn, the circling scroll. |
 
-Each row is one entry of [`KINDS`](web/play.js#L17): which parts are on stage, which turn to glass, the camera, the sliders and the numbers shown. [`Play.step`](web/play.js#L121) runs once per picture.
+Each row is one entry of [`KINDS`](web/play.js#L20): which parts are on stage, which turn to glass, the camera, the sliders and the numbers shown. [`Play.step`](web/play.js#L142) runs once per picture.
+
+![The rear motor cut lengthwise. The near half is gone and only its field is left: flat lines along the steel, swirling lines past both ends](docs/motor-3d.jpg)
 
 ![The rear motor cut open, with its magnetic field](docs/motor-field.jpg)
+
+![The front motor: currents in the copper, and the opposite currents they cause in the rotor's bars](docs/front-currents.jpg)
 
 ![The differential in a bend: the left side turns faster than the ring gear, the right side slower](docs/differential.jpg)
 
@@ -28,7 +33,7 @@ Each row is one entry of [`KINDS`](web/play.js#L17): which parts are on stage, w
 
 ## Open it
 
-**[Open the 3D car](https://jefersolitario.github.io/Tesla-Model-3-exploded-parts/)**. The shapes are about 10 MB, so the first load takes a moment. The motor's field adds 1.3 MB the first time you play it.
+**[Open the 3D car](https://jefersolitario.github.io/Tesla-Model-3-exploded-parts/)**. The shapes are about 10 MB, so the first load takes a moment. The fields of the motors add 0.3 to 1.6 MB the first time you play them.
 
 To run it on your own computer instead, it has to come from a web server; opening `index.html` as a file doesn't work. Python has a small server built in:
 
@@ -71,7 +76,7 @@ All parts hang in one tree: 693 parts in 117 groups. Each one knows its parent a
 | Push an outline through space | [`extrude`](model/geom.py#L310), [`gear_outline`](model/geom.py#L688), [`helical_gear`](model/geom.py#L711) |
 | Pull along a path | [`sweep`](model/geom.py#L546), [`tube`](model/geom.py#L620), [`pipe`](model/geom.py#L658), [`coil_spring`](model/geom.py#L783) |
 | Shapes as formulas | [`SDF`](model/geom.py#L803), with [`_smin`](model/geom.py#L796) for the round corners and [`SDF.mesh`](model/geom.py#L859) for the marching cubes |
-| Motors, gearbox, inverter | [`driveunit.py`](model/driveunit.py): [`stator_core`](model/driveunit.py#L101), [`windings`](model/driveunit.py#L118), [`rotor_pm`](model/driveunit.py#L246), [`rotor_im`](model/driveunit.py#L279), [`differential`](model/driveunit.py#L424), [`housings`](model/driveunit.py#L502), [`inverter`](model/driveunit.py#L628) |
+| Motors, gearbox, inverter | [`driveunit.py`](model/driveunit.py): [`stator_core`](model/driveunit.py#L102), [`windings`](model/driveunit.py#L119), [`rotor_pm`](model/driveunit.py#L247), [`rotor_im`](model/driveunit.py#L319), [`differential`](model/driveunit.py#L454), [`housings`](model/driveunit.py#L532), [`inverter`](model/driveunit.py#L658) |
 | Battery | [`battery.py`](model/battery.py): [`cell_parts`](model/battery.py#L50), [`module`](model/battery.py#L212), [`penthouse`](model/battery.py#L381) |
 | Tires, brakes, wheel bearings | [`deep_wheel.py`](model/deep_wheel.py): [`tire`](model/deep_wheel.py#L136), [`caliper_front`](model/deep_wheel.py#L249), [`caliper_rear`](model/deep_wheel.py#L351), [`wheel_bearing`](model/deep_wheel.py#L615) |
 | Suspension and steering rack | [`deep_up.py`](model/deep_up.py): [`front_upright`](model/deep_up.py#L158), [`rear_upright`](model/deep_up.py#L219), [`lateral_link`](model/deep_up.py#L503); [`deep_sus.py`](model/deep_sus.py): [`damper`](model/deep_sus.py#L43), [`rack`](model/deep_sus.py#L399) |
@@ -100,18 +105,18 @@ To keep this fast on a phone, the whole car is drawn as two objects: everything 
 | Step | Where |
 | --- | --- |
 | 1. Softboxes and their reflections | [`LIGHTS`](web/engine.js#L68), [`STUDIO`](web/engine.js#L152); blurred for rough metal: [`buildDome`](web/engine.js#L100) |
-| 2. Soft shadows | [`Engine.sample`](web/engine.js#L673) takes one direction, [`FS_VLIGHT`](web/engine.js#L375) adds it to the vertices, [`FS_FLIGHT`](web/engine.js#L380) to the floor |
+| 2. Soft shadows | [`Engine.sample`](web/engine.js#L686) takes one direction, [`FS_VLIGHT`](web/engine.js#L383) adds it to the vertices, [`FS_FLIGHT`](web/engine.js#L388) to the floor |
 | 3. Paint, metal, plastic | [`FS_OPAQUE`](web/engine.js#L249); glass: [`FS_GLASS`](web/engine.js#L340), [`FS_GHOST`](web/engine.js#L359) |
 | 4. Materials | [`MAT`](web/engine.js#L11) |
-| 5. Fine grain | [`detailTextures`](web/engine.js#L428) |
-| 6. Glow and tone curve | [`Engine.bloom`](web/engine.js#L713), [`FS_OUT`](web/engine.js#L418) |
-| The table with the position of each part | written by [`Engine.setPart`](web/engine.js#L652), read by [`XFORM`](web/engine.js#L134), filled by [`Assembly.update`](web/assembly.js#L29) |
+| 5. Fine grain | [`detailTextures`](web/engine.js#L436) |
+| 6. Glow and tone curve | [`Engine.bloom`](web/engine.js#L726), [`FS_OUT`](web/engine.js#L426) |
+| The table with the position of each part | written by [`Engine.setPart`](web/engine.js#L665), read by [`XFORM`](web/engine.js#L134), filled by [`Assembly.update`](web/assembly.js#L29) |
 
 ## How the simulations work
 
 The rule is the same everywhere: solve the hard physics ahead of time in Python, store the result in a compact form, and let the phone put it together again 60 times a second for whatever speed, torque or temperature you choose.
 
-**Magnetic and electric field of the rear motor**
+**Rear motor: magnetic and electric field on a slice**
 
 The flux density comes from a potential $A$ that obeys Maxwell's equations for slow fields:
 
@@ -119,19 +124,47 @@ $$\nabla\cdot(\nu\,\nabla A) = -J - J_{magnets}, \qquad B = \nabla\times A, \qqu
 
 $\nu$ is one over the permeability. In steel it depends on the field itself, because steel saturates, so the equations are not linear. The cross-section is cut into small triangles (the finite element method) and Newton's method finds the answer. This is done for 91 pairs of currents at 27 rotor positions, 2,457 solutions in total. They resemble each other, so they can be written as sums of 32 patterns in the stator and 24 in the rotor. The phone adds up those patterns, draws the lines of constant $A$, which are the flux lines, and gets the electric field from how fast $A$ changes.
 
-The same solutions give torque and voltage. From them comes a table that says which current gives a wanted torque with the least copper loss, and how to weaken the field once the battery voltage is used up.
+The rotor is stacked in four blocks, and the two in the middle sit half a slot further round. That smooths the torque. So there are always two pictures, one for each kind of block, and torque and voltage are their mean.
 
-*In the code:* the cross-section is in [`motor_geom.py`](model/motor_geom.py). [`motor_solver.py`](model/motor_solver.py) has the mesh ([`mesh_stator`](model/motor_solver.py#L103), [`mesh_rotor`](model/motor_solver.py#L134)), the steel curve ([`steel`](model/motor_solver.py#L44)), Newton's method ([`Motor.solve`](model/motor_solver.py#L236)), torque and flux ([`Motor.torque`](model/motor_solver.py#L281), [`Motor.linkage`](model/motor_solver.py#L292)). [`motor_field.py`](model/motor_field.py) runs all currents and positions ([`one`](model/motor_field.py#L71)), finds the patterns ([`patterns`](model/motor_field.py#L114)) and the best currents ([`operating`](model/motor_field.py#L150)). On the page, [`motor.js`](web/motor.js) adds the patterns up ([`MotorField.solve`](web/motor.js#L44)) and draws them ([`MotorField.mesh`](web/motor.js#L65)).
+*In the code:* the cross-section is in [`motor_geom.py`](model/motor_geom.py). [`motor_solver.py`](model/motor_solver.py) has the mesh ([`mesh_stator`](model/motor_solver.py#L106), [`mesh_rotor`](model/motor_solver.py#L139)), the steel curve ([`steel`](model/motor_solver.py#L47)), Newton's method ([`Motor.solve`](model/motor_solver.py#L242)), torque and flux ([`Motor.torque`](model/motor_solver.py#L287), [`Motor.linkage`](model/motor_solver.py#L298)). [`motor_field.py`](model/motor_field.py) runs all currents and positions ([`one`](model/motor_field.py#L73)) and finds the patterns ([`patterns`](model/motor_field.py#L116)). On the page, [`motor.js`](web/motor.js) adds the patterns up ([`MotorField.solve`](web/motor.js#L31)) and draws them ([`MotorField.mesh`](web/motor.js#L83)). The colors and the smooth lookup are in [`paint.js`](web/paint.js).
+
+**Rear motor: the same field in three dimensions**
+
+A slice is right in the middle of the motor and wrong at its ends, where flux leaks into the air and the currents run around the motor instead of along it. So the slice is pulled along the shaft into 272,000 prisms, with the space past the steel and the leaning copper bars in it. Here the field strength is split in two:
+
+$$H = T_0 - \nabla W, \qquad \nabla\times T_0 = J, \qquad \nabla\cdot B(H) = 0$$
+
+$T_0$ is easy to write down: any field whose curl is the current. $W$ is one unknown number per node, 142,000 of them. One solution takes about 20 seconds, and there are 84, for 12 pairs of currents at 7 rotor positions. On a flat slice this method and the one above agree within about 1%, although they have little in common.
+
+The ends change little: 0.6% less voltage without current, and about 2% less torque at full current. But they look very different. A few millimeters past the steel, and seen from the turning rotor, the field stands almost still. That is what lets the phone follow its lines through space whenever you move a slider, and then only turn them.
+
+*In the code:* [`field3d.py`](model/field3d.py) sets up the prisms and the currents ([`Motor3D._currents`](model/field3d.py#L115)), solves ([`Motor3D.solve`](model/field3d.py#L202)) and samples the space past the steel ([`beyond`](model/field3d.py#L281)). The slow inner part is C ([`assemble`](model/field3d.c#L41)). On the page, [`field3d.js`](web/field3d.js) mixes the stored fields ([`Space.blend`](web/field3d.js#L22)), follows the lines ([`Space.trace`](web/field3d.js#L40)) and draws them ([`Space.mesh`](web/field3d.js#L52)).
+
+**Front motor: an induction motor**
+
+Nobody feeds its rotor. The field turns a little faster than the rotor, so the flux through each bar keeps changing, and that drives a current through it. In steady driving the picture stands still when you turn with the field. So one solution with Newton's method is enough for one load, with one extra unknown, the size of the wave of bar currents. The extra equation says that this wave must leave the rotor's flux pointing along the field. The slip follows from Faraday's law:
+
+$$\omega_{slip} = \frac{I_{bar}\,R_{bar}}{L\,A_{rotor}}$$
+
+This is solved for 55 loads. Every bar sees the same field as its neighbor, only a little later, and so does every group of five slots. So the file holds one bar and five slots, as waves in time, and the page puts the whole motor together from them.
+
+*In the code:* [`front_geom.py`](model/front_geom.py) has the shape, [`front_solver.py`](model/front_solver.py) the solver ([`Induction.solve`](model/front_solver.py#L177)) and [`front_field.py`](model/front_field.py) the loads ([`one`](model/front_field.py#L93)), the waves ([`waves`](model/front_field.py#L85)) and the slip and best currents ([`operating`](model/front_field.py#L156)). On the page, [`front.js`](web/front.js) puts it together ([`FrontField.solve`](web/front.js#L23)) and draws it ([`FrontField.mesh`](web/front.js#L38)).
+
+**Currents and losses**
+
+For every torque and speed, a search finds the currents that give it with the least loss, inside the voltage the battery can provide. The losses are the resistance of copper and bars, the steel (one part grows with the frequency, one with its square) and the inverter.
+
+*In the code:* [`Whole`](model/motor_field.py#L149) puts slices, blocks and ends together, [`operating`](model/motor_field.py#L189) searches, and [`losses.py`](model/losses.py) has the losses ([`inverter`](model/losses.py#L12), [`steel_loss`](model/losses.py#L17)).
 
 **Driving**
 
 Newton's second law with the forces on a car:
 
-$$F = m\,a + c_{rr}\,m\,g + \tfrac{1}{2}\,\rho\,c_d A\,v^2$$
+$$F = m\,a + (c_0 + c_1 v)\,m\,g + \tfrac{1}{2}\,\rho\,c_d A\,v^2$$
 
-The force gives the torque at the wheels, divided by 9.04 at the motors. The motor table turns that into current, losses and battery power. In a bend, all wheels roll around one center, so each one turns at its own speed.
+The force gives the torque at the wheels, divided by 9.04 at the motors. The tables of both motors turn that into current, losses and battery power. In a bend, all wheels roll around one center, so each one turns at its own speed.
 
-*In the code:* [`drive.js`](web/drive.js), with the numbers of the car in [`CAR`](web/drive.js#L6), drag in [`Drive.resist`](web/drive.js#L25), one step in time in [`Drive.step`](web/drive.js#L28), torque and battery power in [`Drive.torque`](web/drive.js#L56), and the wheels in a bend in [`Drive.path`](web/drive.js#L43), [`Drive.pace`](web/drive.js#L48).
+*In the code:* [`drive.js`](web/drive.js), with the numbers of the car in [`CAR`](web/drive.js#L22), drag in [`Drive.resist`](web/drive.js#L43), the split between the motors in [`Drive.share`](web/drive.js#L74), one step in time in [`Drive.step`](web/drive.js#L46), battery power in [`Drive.draw`](web/drive.js#L79), [`Drive.torque`](web/drive.js#L81), and the wheels in a bend in [`Drive.path`](web/drive.js#L61), [`Drive.pace`](web/drive.js#L66).
 
 **Steering and suspension**
 
@@ -143,37 +176,54 @@ Each wheel carrier is held by five rods of fixed length. That leaves it exactly 
 
 All gears turn in the ratio of their teeth: 31:81 and 24:83, together 9.04. In the differential, each side gear turns with its wheel, the case at the mean of both, and the small gears make up the difference by rolling. [`gears.py`](checks/gears.py) cuts through each pair at many angles to prove that no tooth runs into another.
 
-*In the code:* [`Motion.solve`](web/motion.js#L66) turns everything. The teeth are drawn by [`helical_gear`](model/geom.py#L711), [`bevel`](model/driveunit.py#L387) and [`differential`](model/driveunit.py#L424).
+*In the code:* [`Motion.solve`](web/motion.js#L66) turns everything. The teeth are drawn by [`helical_gear`](model/geom.py#L711), [`bevel`](model/driveunit.py#L417) and [`differential`](model/driveunit.py#L454).
 
 **Heat pump**
 
 The refrigerant goes through four states: compressed, condensed, expanded, evaporated. Its properties are those of real R1234yf from CoolProp. Two temperatures are unknown, where it evaporates and where it condenses. They follow from two balances: the heat the refrigerant picks up must be the heat the cold exchanger can pass, and the same on the hot side. The page reads a table over outside temperature and compressor speed, moves the refrigerant and the coolant through the pipes, and colors them by temperature.
 
-*In the code:* [`heat_cycle.py`](model/heat_cycle.py) has the four states ([`cycle`](model/heat_cycle.py#L41)), the two balances ([`steady`](model/heat_cycle.py#L75)) and the heat the cabin needs ([`need`](model/heat_cycle.py#L137)). [`heat.js`](web/heat.js) reads the table ([`HeatPump.at`](web/heat.js#L47)), moves the flow ([`HeatPump.flow`](web/heat.js#L93)), colors the parts ([`HeatPump.tints`](web/heat.js#L102)) and draws the chart ([`HeatPump.chart`](web/heat.js#L108)). The pipes it runs through come from [`flows`](model/climate.py#L252).
+*In the code:* [`heat_cycle.py`](model/heat_cycle.py) has the four states ([`cycle`](model/heat_cycle.py#L42)), the two balances ([`steady`](model/heat_cycle.py#L77)) and the heat the cabin needs ([`need`](model/heat_cycle.py#L139)). [`heat.js`](web/heat.js) reads the table ([`HeatPump.at`](web/heat.js#L47)), moves the flow ([`HeatPump.flow`](web/heat.js#L93)), colors the parts ([`HeatPump.tints`](web/heat.js#L102)) and draws the chart ([`HeatPump.chart`](web/heat.js#L108)). The pipes it runs through come from [`flows`](model/climate.py#L252).
 
-**Checked by itself.** `npm run physics` opens the page and compares picture and numbers: does the torque of the drawn field match the number beside it, do the rods keep their length, does the energy of a lap add up? That test is [`physics.mjs`](checks/physics.mjs).
+**Checked by itself.** `npm run physics` opens the page and compares picture and numbers: does the torque of the drawn field match the number beside it, do the rods keep their length, does the slip of the drawn field drive the bar current shown, does any flux get lost past the ends, does the energy of a lap add up? That test is [`physics.mjs`](checks/physics.mjs).
 
 ## How far to trust it
 
+The page's own code, run for the cars that were tested:
+
+| | Here | Real | Source |
+| --- | --- | --- | --- |
+| Rear motor spun at 1,000 rpm, voltage between two phases | 41.8 V | 42 V | measured by MotorXP |
+| Rear motor, torque at 953 A | 454 Nm | 430 Nm | calculated by MotorXP |
+| Rear motor and inverter, efficiency at 14 points | off by 0.7 points on average | | measured by the Technical University of Munich |
+| Steady 50 / 100 / 150 km/h, 2020 rear-wheel drive | 88 / 139 / 229 Wh/km | 92 / 144 / 227 Wh/km | the same tests |
+| City, highway and fast test cycle, 2022 all-wheel drive | 111 / 120 / 154 Wh/km | 109 / 116 / 152 Wh/km | World Electric Vehicle Journal 17, 168 |
+| Heating at −10 / 0 °C once the car is warm, electricity | 1.4 / 0.7 kW | 1.4 to 1.6 / 0.6 to 0.75 kW | the same tests |
+| 0 to 100 km/h | 4.1 s | 4.4 s | Tesla |
+| Front motor, torque at 6,000 rpm | 217 Nm, 136 kW | 219 Nm, 137 kW | Tesla's rating |
+| Steering wheel from lock to lock, turning circle | 2.14 turns, 11.7 m | 2.14 turns, 11.7 m | Tesla |
+
+**Tuned to these tests:** the drag of tires and bearings, the losses in inverter and steel, the sizes in the heat pump, the turns of the front motor's winding and the joints of the steering. So these rows show that one model can fit many tests at once, not that it predicted them. **Not tuned:** the rear motor's voltage and torque, and the acceleration. The grade of the magnets is not published. A common one for such motors is assumed (N42SH, 1.30 T at 20 °C), and it gives the measured voltage. Values from the two papers are read from their figures, so they carry a few percent of reading error.
+
 - **Outside, cabin and rims** come from a 3D model of the car (see Credits).
 - **Everything inside** is drawn in Python to fit that body. Tooth counts, cell counts, disc and pad sizes and power ratings are published figures, and the About panel on the page links to each source. All other dimensions are approximate, so don't measure from them.
-- **Motor field:** solved here from Maxwell's equations with finite elements, on the motor's cross-section and with steel that saturates. The voltage it makes when it is spun is 3% above what MotorXP measured on the real motor. The peak torque is 7% above MotorXP's own calculation; they could not measure it. It is a 2D calculation, so the ends of the windings are left out. Losses in the steel are estimates. The front motor's field is not calculated.
-- **Heat pump:** the refrigerant is real R1234yf (CoolProp). Which parts connect to which follows a published study and Tesla's service manual. The sizes of the compressor and the heat exchangers are estimates, so trust the trends more than the exact kilowatts. It shows steady states, no defrosting and no humidity beyond a fixed share.
-- **Driving:** weight, air drag, power and gear ratio are published figures; tire drag, gear losses, grip and the split between the motors are typical values. The car moves on flat ground without rolling or pitching.
-- **Steering and suspension:** every link keeps its length, and the wheels go where the links let them. The joint positions are drawn to fit this body. At full lock the turning circle comes out at 11.7 m, Tesla's figure.
+- **Rear motor:** sizes, number of turns and resistance are those of the motor MotorXP took apart, which is some years older than this car. The angle of the magnets and the air pockets are read off pictures. Left out: currents in the magnets and in the housing, and the uneven current in thick bars at high speed.
+- **Front motor:** its type, four poles and rating are published. The number of slots and bars, and all its sizes, are not. This is a typical design that reaches the published figures, so its field is right for this design, not necessarily for Tesla's. Solved on a flat slice only.
+- **Heat pump:** the refrigerant is real R1234yf (CoolProp). Which parts connect to which follows a published study and Tesla's service manual. It shows steady states, no defrosting and no humidity beyond a fixed share. Cooling has not been compared with a test.
+- **Driving:** grip and the split between the motors are typical values. The car moves on flat ground without rolling or pitching.
+- **Steering and suspension:** every link keeps its length, and the wheels go where the links let them. The joint positions are drawn to fit this body.
 - **Not moving yet:** the belt inside the steering rack, and the inside of the Octovalve when you switch the heat pump from one job to another.
 - **"Typical design"** on a part means that no source confirms its layout for this car, so it is drawn the way such parts are usually built. The belt and ball nut in the steering rack are one example.
 - **Known flaw:** with the car closed, the inner body castings still overlap some suspension links, the rear springs, the rear oil cooler and the rear seat, by up to 5 cm. You can't see it from outside.
 - **Still in one piece:** seat motors and window lifts.
 
-**In the code:** the line under each open part is in [`INFO`](web/parts.js#L6), the text behind the small i in [`DOES`](web/what.js#L2), and the list of parts with a typical design in [`TYPICAL`](web/parts.js#L387).
+**In the code:** the comparison is made by [`measured.mjs`](checks/measured.mjs) and [`measured.py`](checks/measured.py). The line under each open part is in [`INFO`](web/parts.js#L6), the text behind the small i in [`DOES`](web/what.js#L2), and the list of parts with a typical design in [`TYPICAL`](web/parts.js#L389).
 
 ## What is where
 
 | Folder | Contents |
 | --- | --- |
-| [`web/`](web) | The page. [`app.js`](web/app.js) handles touch and levels, [`engine.js`](web/engine.js) draws the light and materials, [`assembly.js`](web/assembly.js) moves the parts, [`what.js`](web/what.js) says what each part does, [`parts.js`](web/parts.js) holds the line shown when a part is open. [`play.js`](web/play.js) runs Play: [`drive.js`](web/drive.js) has the forces, [`motion.js`](web/motion.js) the linkages and joints, [`motor.js`](web/motor.js) the field, [`heat.js`](web/heat.js) the heat pump. The `.json` and `.bin.txt` files are written by the build. |
-| [`model/`](model) | The Python that makes the shapes. [`car.py`](model/car.py) puts the car together, [`driveunit.py`](model/driveunit.py) and [`battery.py`](model/battery.py) draw the big units, and the `deep_*.py` files draw what is inside brakes, joints, dampers, pumps and valves. [`climate.py`](model/climate.py) holds the climate unit and all pipes. The physics is in [`motor_solver.py`](model/motor_solver.py) and [`motor_field.py`](model/motor_field.py) (Maxwell's equations), [`linkage.py`](model/linkage.py) (suspension and steering) and [`heat_cycle.py`](model/heat_cycle.py) (refrigerant). |
+| [`web/`](web) | The page. [`app.js`](web/app.js) handles touch and levels, [`engine.js`](web/engine.js) draws the light and materials, [`assembly.js`](web/assembly.js) moves the parts, [`what.js`](web/what.js) says what each part does, [`parts.js`](web/parts.js) holds the line shown when a part is open. [`play.js`](web/play.js) runs Play: [`drive.js`](web/drive.js) has the forces, [`motion.js`](web/motion.js) the linkages and joints, [`motor.js`](web/motor.js) the rear motor's field, [`field3d.js`](web/field3d.js) the same in three dimensions, [`front.js`](web/front.js) the front motor's, [`heat.js`](web/heat.js) the heat pump. The `.json` and `.bin.txt` files are written by the build. |
+| [`model/`](model) | The Python that makes the shapes. [`car.py`](model/car.py) puts the car together, [`driveunit.py`](model/driveunit.py) and [`battery.py`](model/battery.py) draw the big units, and the `deep_*.py` files draw what is inside brakes, joints, dampers, pumps and valves. [`climate.py`](model/climate.py) holds the climate unit and all pipes. The physics is in [`motor_solver.py`](model/motor_solver.py), [`motor_field.py`](model/motor_field.py) and [`field3d.py`](model/field3d.py) (rear motor), [`front_solver.py`](model/front_solver.py) and [`front_field.py`](model/front_field.py) (front motor), [`losses.py`](model/losses.py), [`linkage.py`](model/linkage.py) (suspension and steering) and [`heat_cycle.py`](model/heat_cycle.py) (refrigerant). |
 | [`checks/`](checks) | Tests for the page and the geometry. |
 
 ## Rebuild the shapes
@@ -188,11 +238,13 @@ python3 model/car.py
 
 `bpy` is Blender as a Python package, and each release needs one exact Python version (3.13 for Blender 5.3). If it won't install, run the second step inside Blender instead: `blender -b path/to/Model-3-Studio.blend -P model/read_blend.py`. The build takes about a minute.
 
-The motor's field needs no Blender file. Change the currents, the magnets or the steel, and solve it again in about 10 minutes on two cores:
+The motors' fields need no Blender file. Change the currents, the magnets, the steel or the number of bars, and solve them again:
 
 ```
-rm -f .cache/motor_fields.npz
-python3 model/motor_field.py
+rm -f .cache/ends.npz .cache/motor_fields.npz .cache/front_fields.npz
+python3 model/field3d.py                # rear motor in 3D: half an hour on two cores, needs a C compiler
+python3 model/motor_field.py            # rear motor on slices: 7 minutes, uses the 3D ends
+python3 model/front_field.py            # front motor: 5 minutes
 ```
 
 When you change a file in `web/`, raise every `?v=` in `web/index.html`, or returning visitors can get old and new files mixed.
@@ -205,6 +257,7 @@ These need a finished build:
 python3 checks/gears.py                 # runs the gears, oil pumps and compressor: do they ever cut into each other?
 python3 checks/overlap.py sub_r+dur     # do two neighboring groups run into each other?
 python3 checks/visible.py               # what can you see from outside while the car is closed?
+python3 checks/measured.py              # the solved motor's voltage and torque against the real one
 ```
 
 These only need the page:
@@ -215,20 +268,23 @@ npm install
 npx playwright install chromium         # or set CHROME to the path of an installed Chrome
 npm run touch                           # uses the page like a finger would: taps, slider, zoom, Play
 npm run physics                         # do the pictures in Play agree with the numbers beside them?
+npm run measured                        # do the numbers agree with measurements on real cars?
 npm run parts                           # counts parts, finds missing texts
 npm run cover                           # finds parts that stay hidden behind others
 npm run version                         # do all files on the page carry the same version number?
 python3 readme.py                       # do the links in this file still point at the right functions?
 ```
 
-**In the code:** [`gears.py`](checks/gears.py), [`overlap.py`](checks/overlap.py), [`visible.py`](checks/visible.py), [`touch.mjs`](checks/touch.mjs), [`physics.mjs`](checks/physics.mjs), [`parts.mjs`](checks/parts.mjs), [`cover.mjs`](checks/cover.mjs), [`version.mjs`](checks/version.mjs), [`readme.py`](checks/readme.py).
+**In the code:** [`gears.py`](checks/gears.py), [`overlap.py`](checks/overlap.py), [`visible.py`](checks/visible.py), [`measured.py`](checks/measured.py), [`touch.mjs`](checks/touch.mjs), [`physics.mjs`](checks/physics.mjs), [`measured.mjs`](checks/measured.mjs), [`parts.mjs`](checks/parts.mjs), [`cover.mjs`](checks/cover.mjs), [`version.mjs`](checks/version.mjs), [`readme.py`](checks/readme.py).
 
 ## Credits
 
 - The body, glass, lights, seats, dashboard and rims are adapted from [2024 Tesla Model 3](https://sketchfab.com/3d-models/2024-tesla-model-3-fd22be415215453693d67e33aa7812d0) by RBLXSupercars, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: split into parts, given thickness, new materials, one gap closed in each front wheel arch.
 - Drawn with [three.js](https://threejs.org) (MIT license). The typeface is [Barlow](https://github.com/jpt/barlow) (SIL Open Font License).
 - Motor dimensions, windings and measurements: [MotorXP's analysis of the Model 3 rear motor](https://motorxp.com/wp-content/uploads/mxp_analysis_TeslaModel3.pdf). Steel: the M-19 curve published with [FEMM](https://www.femm.info).
-- Heat pump layout: [Energies 2022, 15(17), 6118](https://www.mdpi.com/1996-1073/15/17/6118). Refrigerant data: [CoolProp](https://github.com/CoolProp/CoolProp) (MIT license). Mesh for the field: [Triangle](https://www.cs.cmu.edu/~quake/triangle.html).
+- Efficiency of the rear motor and energy use at steady speeds: [World Electric Vehicle Journal 2024, 15(6), 268](https://www.mdpi.com/2032-6653/15/6/268), Technical University of Munich. Test cycles and heating: [World Electric Vehicle Journal 2026, 17(4), 168](https://www.mdpi.com/2032-6653/17/4/168). Poles of the front motor: [Argonne National Laboratory](https://www.anl.gov/node/416771).
+- The test cycles in `checks/cycles.json` are those of the U.S. Environmental Protection Agency, as distributed with [FASTSim](https://github.com/NREL/fastsim).
+- Heat pump layout: [Energies 2022, 15(17), 6118](https://www.mdpi.com/1996-1073/15/17/6118). Refrigerant data: [CoolProp](https://github.com/CoolProp/CoolProp) (MIT license). Mesh for the fields: [Triangle](https://www.cs.cmu.edu/~quake/triangle.html). Equations of the 3D field: [PyPardiso](https://github.com/haasad/PyPardiso).
 - The other sources for the figures are listed in the About panel of the page.
 
 This is an independent study model. It is not made by or for Tesla.

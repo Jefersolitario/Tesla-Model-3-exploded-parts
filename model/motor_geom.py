@@ -19,6 +19,7 @@ MAG_W, MAG_T, BETA = 0.0215, 0.0065, np.radians(16.0)  # each magnet leans by th
 MAG_C = np.array([0.06177, 0.01257])  # centre of the magnet on the +y side
 BRIDGE, POST = 0.0010, 0.00064  # steel left at the surface, and half of the web in the middle (1.27 mm published)
 HOLE_R, HOLE = 0.0438, 0.0046  # relief holes near the shaft
+SKEW = np.radians(360 / 54 / 2)  # the rotor is stacked in four blocks, and the two in the middle sit further round. Half a slot, judged by a photo in the MotorXP teardown
 
 E = np.array([np.sin(BETA), np.cos(BETA)])  # along the magnet, towards the surface
 N = np.array([np.cos(BETA), -np.sin(BETA)])  # across it, towards the air gap: the way it is magnetised
