@@ -38,6 +38,74 @@ python3 -m http.server
 
 Then open http://localhost:8000. The first visit needs internet, for three.js and the fonts.
 
+## How the model was built
+
+**Body, glass, lights, cabin and rims** come from a Blender model (see Credits). `read_blend.py` opens it inside Blender's own Python and writes the surfaces out as plain arrays. `body.py` then sorts them into parts: doors, hood, seats, lamps. The shape is not touched. Panels only get a back side and a 1 to 2 mm edge, so that they look solid when you pull them off.
+
+**Everything inside is written as Python code.** No drawing program was used. Each part is a function that returns triangles, and there are four ways to make them:
+
+| Method | Used for |
+| --- | --- |
+| Spin an outline around an axis | Shafts, bearings, seals, pistons, discs |
+| Push a flat outline through space | Gears (real involute teeth, twisted for the helix), steel sheets of the motor, magnets, brackets |
+| Pull a circle or a rectangle along a path | Hoses, pipes, cables, coil springs, the copper bars of the windings |
+| Describe the shape as a formula | Castings such as the motor housing, knuckles and calipers |
+
+The last one is the interesting one. A *signed distance function* tells for any point how far it is from the surface of the part, negative inside. Boxes, cylinders and tubes written this way can be added and subtracted, and a smooth minimum melts them together with the round corners of cast metal. A marching cubes pass then finds the surface and turns it into triangles (`geom.py`, class `SDF`).
+
+All parts hang in one tree: 693 parts in 117 groups. Each one knows its parent and the direction in which it comes off, and that is all the page needs to pull the car apart at any level. `car.py` builds the tree and packs it. Things that repeat, such as battery cells, bolts and bearing balls, are stored once, and the right side of the car is the left side mirrored. That way 1.4 million stored triangles fit into 10 MB.
+
+**Where the dimensions come from:** published figures and teardowns first, and the space inside this body second. Tooth counts, slots, magnets, cells, discs and pads are sourced; most other sizes are not (see "How far to trust it").
+
+## Why it looks real
+
+Three.js talks to the graphics chip, but the picture itself is made by a renderer written for this page (`engine.js`). It copies what a car photographer does.
+
+1. **A studio instead of a lamp.** Six large softboxes stand around the car. Every glossy pixel works out where its reflected ray hits those boxes, so the highlights run along the body lines with crisp edges, as in a studio photo. Rough metal uses the same studio, blurred.
+2. **Shadows from the whole studio.** A big light throws a soft shadow. To get it, each step picks one direction in the studio, bright areas more often, renders a hard shadow from there and adds it to the light stored at every vertex and on the floor. About a hundred hard shadows add up to a soft one, dark where parts nearly touch. When the picture stands still, it keeps refining and shifts by a fraction of a pixel each time, which smooths all edges.
+3. **Paint in three layers.** A red metallic base, tiny flakes that each tilt a little differently, and clear lacquer on top. The lacquer reflects 4% when you look straight at it and almost everything at a flat angle (the Fresnel effect). That change is what makes paint look like paint.
+4. **52 materials** described by color, roughness, how metallic they are and whether they carry a clear coat.
+5. **Fine grain without photos.** Cast metal, brushed metal, leather, fabric and the thin sheets of the motor get their texture from formulas, projected from three sides.
+6. **A camera's finish.** A little glow around very bright spots, slightly darker corners, and a tone curve that keeps the red red instead of washing it out.
+
+To keep this fast on a phone, the whole car is drawn as two objects: everything solid, and the glass. A small table holds the position of each part. Pulling the car apart, or pressing Play, only changes numbers in that table.
+
+## How the simulations work
+
+The rule is the same everywhere: solve the hard physics ahead of time in Python, store the result in a compact form, and let the phone put it together again 60 times a second for whatever speed, torque or temperature you choose.
+
+**Magnetic and electric field of the rear motor** (`motor_solver.py`, `motor_field.py`, `motor.js`)
+
+The flux density comes from a potential $A$ that obeys Maxwell's equations for slow fields:
+
+$$\nabla\cdot(\nu\,\nabla A) = -J - J_{magnets}, \qquad B = \nabla\times A, \qquad E = -\frac{\partial A}{\partial t}$$
+
+$\nu$ is one over the permeability. In steel it depends on the field itself, because steel saturates, so the equations are not linear. The cross-section is cut into small triangles (the finite element method) and Newton's method finds the answer. This is done for 91 pairs of currents at 27 rotor positions, 2,457 solutions in total. They resemble each other, so they can be written as sums of 32 patterns in the stator and 24 in the rotor. The phone adds up those patterns, draws the lines of constant $A$, which are the flux lines, and gets the electric field from how fast $A$ changes.
+
+The same solutions give torque and voltage. From them comes a table that says which current gives a wanted torque with the least copper loss, and how to weaken the field once the battery voltage is used up.
+
+**Driving** (`drive.js`)
+
+Newton's second law with the forces on a car:
+
+$$F = m\,a + c_{rr}\,m\,g + \tfrac{1}{2}\,\rho\,c_d A\,v^2$$
+
+The force gives the torque at the wheels, divided by 9.04 at the motors. The motor table turns that into current, losses and battery power. In a bend, all wheels roll around one center, so each one turns at its own speed.
+
+**Steering and suspension** (`linkage.py`, `motion.js`)
+
+Each wheel carrier is held by five rods of fixed length. That leaves it exactly one freedom, up and down. For 65 positions of the rack and 13 heights, a solver looks for the place where all five rods keep their length. The page reads that table and hangs arms, dampers, shafts and boots on it. The steering shaft has three universal joints, and their uneven turning is calculated exactly.
+
+**Gears and differential** (`motion.js`)
+
+All gears turn in the ratio of their teeth: 31:81 and 24:83, together 9.04. In the differential, each side gear turns with its wheel, the case at the mean of both, and the small gears make up the difference by rolling. `checks/gears.py` cuts through each pair at many angles to prove that no tooth runs into another.
+
+**Heat pump** (`heat_cycle.py`, `heat.js`)
+
+The refrigerant goes through four states: compressed, condensed, expanded, evaporated. Its properties are those of real R1234yf from CoolProp. Two temperatures are unknown, where it evaporates and where it condenses. They follow from two balances: the heat the refrigerant picks up must be the heat the cold exchanger can pass, and the same on the hot side. The page reads a table over outside temperature and compressor speed, moves the refrigerant and the coolant through the pipes, and colors them by temperature.
+
+**Checked by itself.** `npm run physics` opens the page and compares picture and numbers: does the torque of the drawn field match the number beside it, do the rods keep their length, does the energy of a lap add up?
+
 ## How far to trust it
 
 - **Outside, cabin and rims** come from a 3D model of the car (see Credits).
