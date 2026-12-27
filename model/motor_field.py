@@ -19,6 +19,7 @@ import numpy as np
 from scipy.interpolate import RectBivariateSpline
 from scipy.spatial import cKDTree
 
+from field3d import pack
 from losses import VOLTS, inverter, steel_loss
 from motor_geom import SKEW
 from motor_solver import *
@@ -222,25 +223,10 @@ def operating(F):
 
 
 def pack_ends():
-    """B in the space past the end of the steel, as the turning rotor sees it: waves around the shaft, for every pair of currents"""
+    """B in the space past the end of the steel, as the turning rotor sees it"""
     E = ends()
-    X, r, z = E["F"].mean(2), E["r"], E["z"]
-    keep, high = r > 0.034, z < 0.050
-    X, r, z = X[:, :, high][:, :, :, keep], r[keep], z[high]
-    n, orders = X.shape[4], [1, 3, 5, 7, 9, 11]
-    ph = np.radians(-30 + 60 * np.arange(n) / n)
-    C = np.zeros((*X.shape[:4], len(orders), 6))
-    for i, h in enumerate(orders):
-        for k in range(3):
-            C[..., i, 2 * k] = 2 / n * (X[..., k] * np.cos(3 * h * ph)).sum(-1)
-            C[..., i, 2 * k + 1] = -2 / n * (X[..., k] * np.sin(3 * h * ph)).sum(-1)
-    scale = np.abs(C).max((0, 1, 3, 4, 5))
-    raw = np.round(C / scale[None, None, :, None, None, None] * 32767).astype("<i2").tobytes()
-    packed = base64.b64encode(gzip.compress(raw, 9, mtime=0))
-    (WEB / "ends.bin.txt").write_bytes(packed)
-    print(f"ends: {len(packed) / 1e6:.2f} MB as sent")
-    r5 = lambda x: np.round(x, 5).tolist()
-    return dict(id=E["ID"].tolist(), iq=E["IQ"].tolist(), z=r5(z), r=r5(r), waves=orders, angles=n, scale=[float(f"{v:.6g}") for v in scale])
+    r, high = E["r"] > 0.034, E["z"] < 0.050
+    return pack(E["F"].mean(2)[:, :, high][:, :, :, r], E["ID"], E["IQ"], E["z"][high], E["r"][r], NP // 2, np.radians(-30), [1, 3, 5, 7, 9, 11], "ends.bin.txt")
 
 
 def main():

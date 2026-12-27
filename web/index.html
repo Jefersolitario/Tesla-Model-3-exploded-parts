@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600&family=Barlow:wght@400;500;600&display=swap">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","./engine.js":"./engine.js?v=5","./assembly.js":"./assembly.js?v=5","./parts.js":"./parts.js?v=5","./what.js":"./what.js?v=5","./play.js":"./play.js?v=5","./motion.js":"./motion.js?v=5","./drive.js":"./drive.js?v=5","./motor.js":"./motor.js?v=5", "./paint.js": "./paint.js?v=5", "./field3d.js": "./field3d.js?v=5", "./front.js": "./front.js?v=5","./heat.js":"./heat.js?v=5"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","./engine.js":"./engine.js?v=6","./assembly.js":"./assembly.js?v=6","./parts.js":"./parts.js?v=6","./what.js":"./what.js?v=6","./play.js":"./play.js?v=6","./motion.js":"./motion.js?v=6","./drive.js":"./drive.js?v=6","./motor.js":"./motor.js?v=6", "./paint.js": "./paint.js?v=6", "./field3d.js": "./field3d.js?v=6", "./cage.js":"./cage.js?v=6","./front.js": "./front.js?v=6","./heat.js":"./heat.js?v=6"}}</script>
 <style>
 :root{color-scheme:light dark;--card:light-dark(#fbfaf8,#1b1c1e);--ink:light-dark(#17181a,#f1f0ed);--soft:light-dark(#55575b,#b3b2ae);--line:light-dark(#dcdad5,#36383b);--red:light-dark(#c00d17,#ff4a50);--studio:light-dark(#a3a19e,#1d1d1e)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -74,7 +74,7 @@ nav span{font-weight:500}nav:not(:has(h1)){flex-wrap:nowrap}nav button{white-spa
   <p><b>Inside.</b> <span id="count"></span>Motors, gears, inverters, battery, brakes, suspension and cooling are simplified study models, built to fit this body. Tooth counts, cell counts, disc and pad sizes and ratings are the published ones. Other dimensions are approximate, so do not measure from them.</p>
   <p><b>Typical design</b> marks parts drawn the way such parts are usually built, because no source confirms them for this car. One example is the belt and ball nut in the steering rack.</p>
   <p><b>Rear motor.</b> Its field comes from Maxwell’s equations, solved on flat slices for 91 pairs of currents at 27 rotor positions, and in three dimensions, ends included, for 12 pairs of currents. Sizes, windings and the stepped rotor come from the <a href="https://motorxp.com/wp-content/uploads/mxp_analysis_TeslaModel3.pdf" target="_blank" rel="noopener">MotorXP teardown</a>. The magnets are at 60 °C. Volts and amperes are effective (rms) values.</p>
-  <p><b>Front motor.</b> Published are its type, induction with <a href="https://www.anl.gov/node/416771" target="_blank" rel="noopener">four poles</a>, and its rating. The number of slots and bars and all its sizes are not. So this is a typical design that reaches the published 219 Nm and 137 kW. Its field is solved on a flat slice for 55 loads, together with the current that slip drives through the bars.</p>
+  <p><b>Front motor.</b> Published are its type, induction with <a href="https://www.anl.gov/node/416771" target="_blank" rel="noopener">four poles</a>, and its rating. The number of slots and bars and all its sizes are not. So this is a typical design that reaches the published 219 Nm and 137 kW. Its field is solved on a flat slice for 55 loads, together with the current that slip drives through the bars. In three dimensions it is solved for 30 of them, with the coil ends and the aluminum rings that close the loops of the rotor’s current.</p>
   <p><b>Heat pump.</b> The refrigerant is real <span style="white-space:nowrap">R1234yf</span>, from the <a href="https://github.com/CoolProp/CoolProp" target="_blank" rel="noopener">CoolProp</a> property tables. Which parts connect to which follows a <a href="https://www.mdpi.com/1996-1073/15/17/6118" target="_blank" rel="noopener">published study</a> of this system and Tesla’s service manual. Tesla doesn’t publish the sizes of the compressor and heat exchangers, so they are chosen to match the heating tests below. Cooling has not been compared with a test. The pipes are routed to fit this model, not copied from the car.</p>
   <p><b>Driving.</b> Speed follows from the car’s weight, air drag and motor power. Grip and the split between the motors are typical values.</p>
   <table><caption><b>How close is it?</b> The same code, run for the cars that were tested.</caption>
@@ -187,6 +187,6 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 <div id="pins" hidden aria-hidden="true"><svg><path/><path/></svg></div>
 <div id="load"><b>Model 3, taken apart</b><p id="msg">Loading the parts</p><div><i id="bar"></i></div></div>
 <!-- raise every ?v= on this page when a file in web/ changes, so that nobody runs a mix of old and new ones -->
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

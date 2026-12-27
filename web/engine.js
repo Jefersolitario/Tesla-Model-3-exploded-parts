@@ -369,6 +369,10 @@ const FS_CAP = COMMON + /* glsl */`
 in vec3 vP;in float vY;flat in vec3 vC;uniform float uCutY;uniform vec4 uCutN;uniform vec3 uCapC;out vec4 oC;
 void main(){if(vY<uCutY||dot(vP,uCutN.xyz)>uCutN.w)discard;oC=vec4(vC*uCapC,1.);}`;
 
+// some parts painted over: whoever paints sees where a point is (vP) and which way it faces (vN)
+const VS_SKIN = COMMON + XFORM + /* glsl */`
+in vec3 position;in vec2 aN;in vec2 aP;uniform mat4 uVP;out vec3 vP,vN;void main(){Xf x=part(position,aN,aP.x);vP=x.p;vN=x.n;gl_Position=uVP*vec4(x.p,1.);}`;
+
 const VS_DEPTH = COMMON + XFORM + /* glsl */`
 in vec3 position;in vec2 aN;in vec2 aP;uniform mat4 uVP;uniform float uCut;uniform vec4 uCutN;out vec2 vY;flat out float vCut;
 void main(){Xf x=part(position,aN,aP.x);vY=vec2(position.y,dot(x.p,uCutN.xyz));vCut=x.cut;gl_Position=x.fade<=uCut?vec4(2.,2.,2.,1.):uVP*vec4(x.p,1.);}`;
@@ -625,6 +629,7 @@ export class Engine {
     this.bl = [rt(64, 64), rt(64, 64)]; this.extra = [];
     this.mGhost = mat(D + VS_GHOST, FS_GHOST, { m: { side: THREE.DoubleSide, transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } });
     this.mCap = mat(D + VS_CAP, FS_CAP, { u: { uCapC: { value: V3(.42, .42, .43) } }, m: { side: THREE.BackSide } }); this.glass_ = {}; this.caps_ = {};
+    this.mSkin = (fs, u) => mat(D + VS_SKIN, COMMON + fs, { u, m: { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } });
     this.mGhostZ = mat(D + VS_GHOST, FS_GHOST, { m: { side: THREE.DoubleSide, colorWrite: false } });
   }
   /* some parts of the car as a mesh of their own, on the same buffers */
@@ -638,6 +643,8 @@ export class Engine {
   }
   /* parts to draw as a glass shell */
   setGhost(list) { this.gh = this.subset(this.glass_, list, this.mGhost); }
+  /* parts painted over with a shader of their own */
+  skin(list, u, fs) { return this.subset({}, list, this.mSkin(fs, u)); }
   /* parts that are cut lengthwise and need their cut faces closed */
   setCaps(list) { this.caps = this.subset(this.caps_, list, this.mCap); }
 

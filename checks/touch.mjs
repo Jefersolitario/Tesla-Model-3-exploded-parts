@@ -165,7 +165,6 @@ s = await state();
 ok('the path at the top leads back to the whole car', s.focus === 'car', s);
 await rest();
 
-// ---- play: the differential
 // ---- play: the front motor
 await goTo('duf');
 await page.tap('#play');
@@ -179,8 +178,28 @@ await page.locator('#views button', { hasText: 'Currents' }).tap();
 await wait(1500);
 const c2 = await cage();
 ok('Currents shows what flows through the bars', c2.mode === 1 && /In one bar\d+/.test(c2.reads[1].replace(/\s/g, ' ')), c2);
+await page.locator('#views button', { hasText: 'In 3D' }).tap();
+await page.waitForFunction(() => { const S = window.viewer.play.space; return S && S.meshes.every((m) => m.visible) && S.fade.value > 0.9; }, null, { timeout: 180000, polling: 200 });
+const c3 = await deep();
+await wait(1500);
+const c4 = await deep();
+ok('the front motor has its own field in space, dark studio included', c4.dark && c4.caps && c4.turn !== c3.turn && c4.reach > 0.008 && c4.reach < 0.06 && /0\.\d+/.test(c4.reads[3]) && c4.lines !== later.lines && (await page.evaluate(() => !window.viewer.play.fdisc.visible && !window.viewer.play.spaces.motor.meshes[0].visible)), c4);
+await page.locator('#views button', { hasText: 'Rotor cage' }).tap();
+await page.waitForFunction(() => { const R = window.viewer.play.rotor; return R.meshes.every((m) => m.visible) && R.fade.value > 0.9; }, null, { timeout: 60000, polling: 200 });
+const rotor = () => page.evaluate(() => { const v = window.viewer, p = v.play, R = p.rotor, n = [...document.querySelectorAll('#reads dd')].map((d) => +d.firstChild.textContent.replace(/[^\d.]/g, '')); let shown = 0; for (let i = 2; i < R.run.length; i += 6) shown += R.run[i] > 0.5; return { dark: !!v.e.dark, space: p.space.meshes[0].visible, bar: n[0], ring: n[1], heat: n[3], shown: shown / (R.run.length / 6), first: [...R.pos.slice(0, 3)], legend: document.getElementById('key').innerText }; });
+const k0 = await rotor();
+await page.locator('#knobs input').nth(1).fill('200');
+await wait(1500);
+const k1 = await rotor();
+ok('Rotor cage: the ring carries 5.9 times the current of a bar, and more torque takes more of both', k1.dark && !k1.space && Math.abs(k1.ring / k1.bar - 5.9) < 0.05 && k1.bar > 1.5 * k0.bar && k1.heat > 2 * k0.heat && k1.shown > 0.5 && k1.first.join() !== k0.first.join() && k1.legend.includes('A/mm²'), [k0, k1]);
+await page.locator('#knobs input').nth(1).fill('100');
+await page.locator('#views button', { hasText: 'Magnetic field' }).tap();
+await wait(1500);
+ok('back on the flat picture the light is back too', await page.evaluate(() => { const v = window.viewer, p = v.play; return !v.e.dark && p.fdisc.visible && !p.rotor.meshes[0].visible && !p.space.meshes[0].visible; }));
 await page.tap('#play');
 await wait(800);
+
+// ---- play: the differential
 
 await goTo('dur_dif');
 await page.tap('#play');
@@ -191,7 +210,8 @@ const sides = () =>
     return { view: p.view, left: n[0], right: n[1], ring: n[2], spiders: n[3], legend: document.getElementById('key').innerText, pins: [...document.querySelectorAll('#pins span')].filter((b) => !b.hidden).map((b) => b.textContent) };
   });
 await page.locator('#knobs input').nth(0).fill('385');
-await wait(4000);
+await page.waitForFunction(() => window.viewer.play.drive.wheelAt < -6, null, { timeout: 60000, polling: 200 });
+await wait(1500);
 let d0 = await sides();
 ok('steering right: the left side gear turns faster, the ring gear at the mean, and the spider gears roll', d0.view === 'bend' && d0.left > d0.ring + 5 && d0.ring > d0.right + 5 && Math.abs(d0.left + d0.right - 2 * d0.ring) <= 2 && d0.spiders > 5 && d0.pins.includes('Ring gear') && d0.legend.includes('faster'), d0);
 await page.locator('#views button', { hasText: 'One wheel slips' }).tap();

@@ -4,6 +4,7 @@ import { Drive, MotorMap, CAR } from './drive.js';
 import { MotorField } from './motor.js';
 import { Space } from './field3d.js';
 import { FrontField } from './front.js';
+import { Cage, DENSE } from './cage.js';
 import { RAMP } from './paint.js';
 import { HeatPump, HEAT } from './heat.js';
 
@@ -30,7 +31,9 @@ const KINDS = {
   } },
   fmotor: { field: 1, views: {
     b: { ...bench, knobs: ['rpm', 'pull'], name: 'Magnetic field', solid: ['duf_sta', 'duf_rot'], cut: 1, fdisc: 1, slow: 250, cam: [104, 9, 108, 10], reads: ['kw', 'famp', 'slip', 'eff'], key: 'b', text: 'No magnets here. The field turns a little faster than the rotor, slips past its bars and drags it along.' },
+    s: { ...bench, knobs: ['rpm', 'pull'], name: 'In 3D', solid: ['duf_core', 'duf_lin', 'duf_wind', 'duf_rcore', 'duf_cage', 'duf_shaft'], open: ['duf_sta', 'duf_rot'], frame: ['duf_core', 'duf_wind'], cut: 1, space: 1, slow: 250, close: .82, cam: [24, 28, 22, 24], reads: ['kw', 'famp', 'slip', 'near'], key: 's', text: 'The near half is gone, but its field is still there. Past both ends, lines curl around the copper and around the aluminum ring of the rotor.' },
     i: { ...bench, knobs: ['rpm', 'pull'], name: 'Currents', solid: ['duf_sta', 'duf_rot'], cut: 1, fdisc: 2, slow: 250, cam: [104, 9, 108, 10], reads: ['kw', 'bar', 'slip', 'cage'], key: 'i', text: 'The passing field drives a current through every bar, against the current in the copper outside it. The field pulls on that current.' },
+    c: { ...bench, knobs: ['rpm', 'pull'], name: 'Rotor cage', solid: ['duf_cage', 'duf_shaft'], open: ['duf_rot'], frame: ['duf_cage'], cage: 1, slow: 800, cam: [140, 24, 136, 20], reads: ['bar', 'loop', 'slip', 'cage'], key: 'j', text: 'The bars under one pole feed the ring, and those under the next pole take the current back. The two rings make 42% of the rotor’s heat.' },
     gears: { ...drive, slow: 100, name: 'Gears', solid: ['duf_rot', 'duf_idl', 'duf_dif', 'duf_pump'], open: ['duf_rot', 'duf_idl', 'duf_dif'], glass: ['duf_hou', 'duf_cov', 'duf_end', 'duf_sta'], cam: [240, 30, 214, 20], reads: ['front', 'frpm', 'wrpm', 'power'], text: 'It turns whenever the car moves, but only pulls when the rear motor alone is not enough.' },
   } },
   diff: { views: {
@@ -52,7 +55,7 @@ const KINDS = {
   comp: { views: { run: { job: 'cabin', at: 35, knobs: ['crpm'], slow: 60, name: 'Compressor', solid: ['th_comp'], open: ['th_comp'], glass: ['th_comp_hou', 'th_comp_cov', 'th_comp_ic', 'th_comp_ib', 'th_comp_sta', 'th_comp_fx'], cam: [58, 18, 52, 20], reads: ['flow', 'plo', 'phi', 'electric'], text: 'One scroll circles inside the other without turning. The pockets between them shrink toward the middle and squeeze the gas.' } } },
   spin: { keep: 1 },
 };
-const MOTOR = [-1.25482, -.075, .296], FRONT = [1.25482, .053, .326], TILT = Math.PI / 6;      // the middle of each motor; a lengthwise cut faces up and forward by 30 degrees
+const MOTOR = [-1.25482, -.075, .296], FRONT = [1.25482, .053, .326], HOME = { motor: MOTOR, fmotor: FRONT }, TILT = Math.PI / 6;      // the middle of each motor; a lengthwise cut faces up and forward by 30 degrees
 const SLOW = [.015, .108, .745], SAME = [.73, .77, .79], FAST = [.888, .12, .009], PACE = 'linear-gradient(90deg,#215ce0,#dee3e6 50%,#f26117)';
 const GEARS = { cam: [-36, 26, -40, 24], reads: ['sidel', 'sider', 'ring', 'spiders'], key: 'd', pins: [['_sgl', 'Left side gear'], ['_sgr', 'Right side gear'], ['_sp1', 'Spider gear'], ['_ring', 'Ring gear', 1]] };
 const KNOBS = {
@@ -67,7 +70,7 @@ export class Play {
     Object.assign(this, h); const { a, e, man, table } = h; this.on = false; this.kind = null; this.view = null; this.mix = 0; this.glass = []; this.settled = true;
     this.motion = new Motion(a, table, man.spin, man.axles, man.diff); this.drive = new Drive(this.motion, man.ratio); this.last = {}; this.slow = 10; this.phase = 0; this.shell = 1; this.zero = new Float32Array(a.n.length);
     a.motion = this.motion; const $ = this.$; this.box = $('live'); this.btn = $('play'); this.btn.onclick = () => this.on ? this.stop() : this.start();
-    this.set = { speed: 0, steer: 0, rpm: 6000, torque: 200, pull: 100, height: 0, outh: -10, outc: 35, outb: 30, crpm: 3000 }; this.rpm = 1500;
+    this.set = { speed: 0, steer: 0, rpm: 6000, torque: 200, pull: 100, height: 0, outh: -10, outc: 35, outb: 30, crpm: 3000 }; this.rpm = 1500; this.spaces = {};
   }
   kindOf(i) {
     if (!i) return 'car'; const p = this.a.path(i).map(k => this.a.n[k].id), has = (...s) => s.some(x => p.includes(x));
@@ -98,9 +101,9 @@ export class Play {
     if (V.all) down(0); else { show[0] = 1; for (const s of V.solid) { const k = id(s); if (k < 0) continue; down(k); for (const p of a.path(k)) { show[p] = 1; force.add(p); } } for (const s of V.open || []) a.kids[id(s)].forEach(function go(k) { force.add(k); a.kids[k].forEach(go); }); }
     const glass = new Set((V.glass || []).flatMap(s => id(s) < 0 ? [] : a.under[id(s)])); for (const k of glass) show[this.e.leaves[k].node] = 0;
     this.show.set(show); this.force = force; this.glass = [...glass].filter(k => this.a.n[this.e.leaves[k].node].x !== 1 || (V.open || []).some(s => a.under[id(s)].includes(k))); if (this.glass.length) this.e.setGhost(this.glass);
-    const whole = V.space ? ['dur_shaft'] : [], cut = V.cut ? V.solid.filter(s => !whole.includes(s)).flatMap(s => a.under[id(s)]) : []; this.cutLeaves = new Set(cut); this.e.U.uCutY.value = V.disc ? MOTOR[1] : -99; this.e.setCaps(V.space ? cut : []);
-    if (V.space) { const n = [Math.cos(TILT), 0, Math.sin(TILT)]; this.e.U.uCutN.value.set(...n, MOTOR[0] * n[0] + MOTOR[2] * n[2]); } else if (V.fdisc) this.e.U.uCutN.value.set(0, 1, 0, FRONT[1]); else this.e.U.uCutN.value.set(0, 0, 0, 1);
-    this.dim(!!V.space);
+    const whole = V.space ? ['dur_shaft', 'duf_shaft'] : [], C = HOME[this.kind], cut = V.cut ? V.solid.filter(s => !whole.includes(s)).flatMap(s => a.under[id(s)]) : []; this.cutLeaves = new Set(cut); this.e.U.uCutY.value = V.disc ? MOTOR[1] : -99; this.e.setCaps(V.space ? cut : []);
+    if (V.space) { const n = [Math.cos(TILT), 0, Math.sin(TILT)]; this.e.U.uCutN.value.set(...n, C[0] * n[0] + C[2] * n[2]); } else if (V.fdisc) this.e.U.uCutN.value.set(0, 1, 0, FRONT[1]); else this.e.U.uCutN.value.set(0, 0, 0, 1);
+    this.dim(!!(V.space || V.cage));
     this.bench = !!V.knobs?.includes('rpm'); this.auto = !!V.auto && !this.bench; this.drive.auto = this.auto && !V.still && !V.roll; if (V.slip) this.drive.want = { v: 0, wheel: 0 }; if (V.still || V.roll) this.drive.want = { v: (V.roll || 0) / 3.6, wheel: this.drive.want.wheel };
     const cam = this.wide() ? V.cam.slice(2) : V.cam.slice(0, 2); this.aim(cam[0], cam[1]); this.controls(); this.refresh();
   }
@@ -108,7 +111,7 @@ export class Play {
     for (const s of names) { const k = id(s); if (k < 0) continue; const c = a.box(k, this.zero); b = b ? [0, 1, 2].map(j => Math.min(b[j], c[j])).concat([3, 4, 5].map(j => Math.max(b[j], c[j]))) : c; } return b; }
 
   stop(quiet) {
-    if (!this.on) return; this.on = false; this.V = null; this.dim(false); this.force = null; this.cutLeaves = null; this.e.setCaps([]); this.btn.lastElementChild.textContent = 'Play'; this.btn.classList.remove('on'); this.box.hidden = true; this.$('key').hidden = this.$('plot').hidden = this.$('pins').hidden = true; if (this.disc) this.disc.visible = false; if (this.fdisc) this.fdisc.visible = false; if (this.space) this.space.meshes.forEach(m => { m.visible = false; }); if (this.tubes) this.tubes.visible = false; this.a.tints = null;
+    if (!this.on) return; this.on = false; this.V = null; this.dim(false); this.force = null; this.cutLeaves = null; this.e.setCaps([]); this.btn.lastElementChild.textContent = 'Play'; this.btn.classList.remove('on'); this.box.hidden = true; this.$('key').hidden = this.$('plot').hidden = this.$('pins').hidden = true; if (this.disc) this.disc.visible = false; if (this.fdisc) this.fdisc.visible = false; for (const q of [...Object.values(this.spaces), this.rotor]) q?.meshes.forEach(m => { m.visible = false; }); if (this.tubes) this.tubes.visible = false; this.a.tints = null;
     if (this.kept) { this.goalOpen.set(this.kept); this.kept = null; } if (!quiet) this.back();
   }
   /* the working points of both motors for every view, and the field patterns for the pictures */
@@ -128,13 +131,14 @@ export class Play {
   }
   /* the field past the ends of the steel, the first time the 3D view is opened */
   async deep() {
-    if (this.space || this.diving || !this.field) return; this.diving = true;
-    try { this.space = new Space(this.field, await this.gunzip(this.unpack(await this.get('ends.bin.txt')).buffer)); this.e.extra.push(...this.space.mesh(this.e, ...MOTOR, TILT)); this.fault = null; } catch (x) { console.error(x); this.fault = 'The 3D field did not load. Check the connection and press Play again.'; }
-    this.diving = false; this.refresh();
+    const kind = this.kind, front = kind === 'fmotor', from = front ? this.ff : this.field; if (this.space || this.diving || !from) return; this.diving = true;
+    try { const S = new Space(from, await this.gunzip(this.unpack(await this.get(front ? 'front3d.bin.txt' : 'ends.bin.txt')).buffer)); this.e.extra.push(...S.mesh(this.e, ...HOME[kind], TILT)); this.spaces[kind] = S; this.fault = null; } catch (x) { console.error(x); this.fault = 'The 3D field did not load. Check the connection and press Play again.'; }
+    this.diving = false; this.refresh(); if (this.on && this.V?.space && !this.space && !this.fault) this.deep();
   }
+  get space() { return this.spaces[this.kind]; }
   join() {
     if (this.field && !this.disc) { this.disc = this.field.mesh(this.e, MOTOR[0], MOTOR[1] - .0001, MOTOR[2]); this.e.extra.push(this.disc); }
-    if (this.ff && !this.fdisc) { this.fdisc = this.ff.mesh(this.e, FRONT[0], FRONT[1] + .0001, FRONT[2]); this.e.extra.push(this.fdisc); }
+    if (this.ff && !this.fdisc) { this.fdisc = this.ff.mesh(this.e, FRONT[0], FRONT[1] + .0001, FRONT[2]); this.rotor = new Cage(this.infoF); this.e.extra.push(this.fdisc, ...this.rotor.mesh(this.e, ...FRONT, this.a.under[this.id('duf_cage')])); }
     this.fault = null; if (this.V?.space) this.deep(); this.refresh();
   }
 
@@ -150,14 +154,16 @@ export class Play {
     }
     if (!V) { const w = 5.5 * dt; for (const k of ['epb', 'comp', 'rear', 'fan', 'blower', 'drive', 'battery']) s[k] += w; s.front -= w; for (const k in s.turn) s.turn[k] += w; m.solve(); return; }
     this.slow *= Math.exp(Math.log(V.slow / this.slow) * soft); this.phase += dt; if (this.tubes && !(V.job && V.pins)) this.tubes.visible = false; if (!V.pins) this.a.tints = null; if (V.job) return this.pumping(dt, soft);
-    D.bench = this.bench ? { rpm: this.set.rpm, torque: V.fdisc ? this.set.pull : this.set.torque, front: !!V.fdisc } : null;
+    D.bench = this.bench ? { rpm: this.set.rpm, torque: this.kind === 'fmotor' ? this.set.pull : this.set.torque, front: this.kind === 'fmotor' } : null;
     if (V.still || V.roll) { D.want.v = (V.roll || 0) / 3.6; if (this.auto && V.knobs.includes('steer')) D.want.wheel = Math.sin(this.phase * .75) * (V.knobs.includes('height') ? .75 : 1) * D.full; }
     const h = this.auto && V.knobs.includes('height') ? Math.sin(this.phase * 1.9) * .042 : V.knobs.includes('height') ? this.set.height / 1000 : 0; for (const k in s.h) s.h[k] += ((k === V.w ? h : 0) - s.h[k]) * (1 - Math.exp(-dt * 12));
     D.step(dt, this.slow); m.solve(); if (V.floor) D.ground(this.e.U); if (V.pins) { this.compare(); this.pin(); }
     if (V.disc && this.field) { const p = D.out.point; this.field.solve(s.rear, p.d, p.q, D.out.w); const n = id0(this, 'dur_sta'); this.field.show([this.a.off[n * 3], this.a.off[n * 3 + 1], this.a.off[n * 3 + 2]]); this.field.k.uMode.value = V.disc - 1; const top = [10, 20, 50, 100, 200].find(x => x >= D.out.w * .078) || 200; this.field.k.uEm.value = top; if (top !== this.top) { this.top = top; this.key(); } }
     if (this.disc) this.disc.visible = !!V.disc && this.arrived();
-    if (this.fdisc) { this.fdisc.visible = !!V.fdisc && this.arrived(); const p = D.out.pointF; if (V.fdisc && p) { const n = this.id('duf_sta') * 3, o = this.a.off, th = this.motion.s.front; this.ff.solve(p.d, -p.q, 2 * th - D.beta, th, -p.bar); this.ff.show([o[n], o[n + 1], o[n + 2]]); this.ff.k.uMode.value = V.fdisc - 1; } }
-    if (this.space) { const on = !!V.space && this.arrived(); this.space.fade.value += ((on ? 1 : 0) - this.space.fade.value) * soft; this.space.meshes.forEach(m => { m.visible = on; }); if (on) { const p = D.out.point, n = this.id('dur_sta') * 3, o = this.a.off; this.space.show(s.rear, p.d, p.q, D.out.w, [o[n], o[n + 1], o[n + 2]], this.e); } }
+    const on = this.arrived(), P = D.out.pointF, th = s.front, field = 2 * th - D.beta, off = (name) => { const n = this.id(name) * 3; return this.a.off.slice(n, n + 3); }, show = (q, yes) => { q.fade.value += ((yes ? 1 : 0) - q.fade.value) * soft; q.meshes.forEach(m => { m.visible = yes; }); };
+    if (this.fdisc) { this.fdisc.visible = !!V.fdisc && on; if (V.fdisc && P) { this.ff.solve(P.d, -P.q, field, th, -P.bar); this.ff.show(off('duf_sta')); this.ff.k.uMode.value = V.fdisc - 1; } }
+    if (this.rotor) { const yes = !!V.cage && on && !!P; show(this.rotor, yes); if (yes) this.rotor.show(field, th, -P.bar, this.phase, off('duf_rot')); }
+    for (const k in this.spaces) { const S = this.spaces[k], front = k === 'fmotor', p = front ? P : D.out.point, yes = !!V.space && k === this.kind && on && !!p; show(S, yes); if (yes) S.show(front ? this.ff.slices(p.d, -p.q, field, th, -p.bar) : this.field.slices(s.rear, p.d, p.q, D.out.w), off(front ? 'duf_sta' : 'dur_sta'), this.e); }
     if ((this.clock = (this.clock || 0) - dt) <= 0) { this.clock = .12; this.figures(); }
   }
 
@@ -188,8 +194,8 @@ export class Play {
 
   /* ---- panel */
   refresh() { const V = this.V; this.box.hidden = !this.on || !V; if (V) { this.key(); this.figures(); } this.page(); }
-  say() { this.$('text').textContent = this.fault || (((this.V.disc || this.V.space) && !this.field) || (this.V.space && !this.space) || (this.V.fdisc && !this.ff) ? 'Loading the solved field…' : this.V.job && !this.hp ? 'Loading the refrigerant data…' : this.V.text); }
-  key() { const V = this.V, k = this.$('key'), show = this.on && V?.key && (V.key === 'd' || (V.key === 't' ? this.hp : V.fdisc ? this.ff : this.field)), pins = this.on && V?.pins && (this.hp || !V.job); this.$('plot').hidden = !(this.on && V?.plot && this.hp); if (!pins) this.$('pins').hidden = true; this.$('slow').textContent = V && !V.still ? `${Math.round(V.slow)} times slower than real` : ''; k.hidden = !V; k.classList.toggle('bar', !!show); k.classList.toggle('top', V?.key === 't'); if (!show) return; k.style.setProperty('--ramp', V.key === 'd' ? PACE : V.key === 't' ? HEAT : RAMP[V.key]); const [l, r, t] = V.key === 'd' ? [V.ends[0], V.ends[1], 'Compared with the ring gear'] : V.key === 't' ? ['−30 °C', '85 °C', 'Temperature'] : V.key === 'b' ? ['0', '2.2 tesla', 'Magnetic flux density'] : V.key === 's' ? ['0.01', '2 tesla', 'Magnetic flux density, log scale'] : V.key === 'i' ? ['toward you', 'away from you', 'Current'] : ['−' + (this.top || 50), '+' + (this.top || 50) + ' V/m', 'Electric field along the shaft']; k.children[1].textContent = t; k.children[3].children[0].textContent = l; k.children[3].children[1].textContent = r; }
+  say() { this.$('text').textContent = this.fault || ((KINDS[this.kind].field && !(this.kind === 'fmotor' ? this.ff : this.field)) || (this.V.space && !this.space) ? 'Loading the solved field…' : this.V.job && !this.hp ? 'Loading the refrigerant data…' : this.V.text); }
+  key() { const V = this.V, k = this.$('key'), show = this.on && V?.key && (V.key === 'd' || (V.key === 't' ? this.hp : this.kind === 'fmotor' ? this.ff : this.field)), pins = this.on && V?.pins && (this.hp || !V.job); this.$('plot').hidden = !(this.on && V?.plot && this.hp); if (!pins) this.$('pins').hidden = true; this.$('slow').textContent = V && !V.still ? `${Math.round(V.slow)} times slower than real` : ''; k.hidden = !V; k.classList.toggle('bar', !!show); k.classList.toggle('top', V?.key === 't'); if (!show) return; k.style.setProperty('--ramp', V.key === 'd' ? PACE : V.key === 't' ? HEAT : RAMP[V.key]); const [l, r, t] = V.key === 'd' ? [V.ends[0], V.ends[1], 'Compared with the ring gear'] : V.key === 't' ? ['−30 °C', '85 °C', 'Temperature'] : V.key === 'b' ? ['0', '2.2 tesla', 'Magnetic flux density'] : V.key === 's' ? ['0.01', '2 tesla', 'Magnetic flux density, log scale'] : V.key === 'i' ? ['toward you', 'away from you', 'Current'] : V.key === 'j' ? ['0', DENSE + ' A/mm²', 'Current density in the metal'] : ['−' + (this.top || 50), '+' + (this.top || 50) + ' V/m', 'Electric field along the shaft']; k.children[1].textContent = t; k.children[3].children[0].textContent = l; k.children[3].children[1].textContent = r; }
   controls() {
     const V = this.V, K = KINDS[this.kind], kn = this.$('knobs'), vw = this.$('views'); this.inputs = {};
     kn.replaceChildren(...V.knobs.map(k => { const q = KNOBS[k], l = document.createElement('label'), t = document.createElement('span'), i = document.createElement('input'), o = document.createElement('output'); t.textContent = q.name; Object.assign(i, { type: 'range', min: q.min, max: q.max, step: q.step }); if (q.mid) i.className = 'mid';
@@ -198,13 +204,13 @@ export class Play {
     if (V.auto) { const b = this.demo = document.createElement('button'); b.textContent = V.auto; b.className = 'auto'; b.setAttribute('aria-pressed', this.auto); b.onclick = () => { if (this.auto) this.manual(); else { this.auto = true; this.drive.auto = !V.still && !V.roll; this.phase = 0; b.setAttribute('aria-pressed', true); } }; vw.append(b); }
     vw.hidden = !vw.children.length; V.knobs.forEach(k => { if (this.bench) this.push(k); this.paint(k); });
   }
-  /* the hand takes over from the demo: every slider keeps the value it has right now */
-  manual() { const D = this.drive; this.auto = false; D.auto = false; this.demo?.setAttribute('aria-pressed', false); for (const k of this.V.knobs) if (!this.inputs[k][0].matches(':active')) this.set[k] = this.now(k); for (const k of this.V.knobs) this.push(k); }
+  /* the hand takes over from the demo: the slider that was moved goes where it was put, every other one keeps the value it has right now */
+  manual(moved) { const D = this.drive; this.auto = false; D.auto = false; this.demo?.setAttribute('aria-pressed', false); for (const k of this.V.knobs) if (k !== moved && !this.inputs[k][0].matches(':active')) this.set[k] = this.now(k); for (const k of this.V.knobs) this.push(k); }
   now(k) { const D = this.drive; return k === 'speed' ? D.v * 3.6 : k === 'steer' ? -D.wheelAt * 360 / TAU : k === 'height' ? (this.motion.s.h[this.V.w] || 0) * 1000 : k === 'crpm' ? this.rpm : this.set[k]; }
   push(k) { const D = this.drive, x = this.set[k]; if (k === 'speed') D.want.v = x / 3.6; if (k === 'steer') D.want.wheel = -x / 360 * TAU; }
   paint(k) { const [i, o] = this.inputs[k], q = KNOBS[k], x = this.auto ? this.now(k) : this.set[k], p = (x - q.min) / (q.max - q.min) * 100; if (!i.matches(':active')) i.value = x; i.style.setProperty('--p', p + '%'); o.textContent = (k === 'steer' ? (Math.abs(x) < .5 ? '0' : n0(Math.abs(x))) : n0(x)) + (k === 'steer' ? '° ' + (x < -.5 ? 'left' : x > .5 ? 'right' : '') : q.unit); }
   figures() {
-    const V = this.V; if (!V || this.box.hidden) return; const o = this.drive.out, D = this.drive, s = this.motion.s, w = V.w || 'rl', q = (axle) => this.motion.upright(axle, w[1] === 'l' ? s.rack : -s.rack, s.h[w] || 0), S = this.hp?.state; if (V.job ? !S : !o.point || (V.fdisc && !o.pointF)) return;
+    const V = this.V; if (!V || this.box.hidden) return; const o = this.drive.out, D = this.drive, s = this.motion.s, w = V.w || 'rl', q = (axle) => this.motion.upright(axle, w[1] === 'l' ? s.rack : -s.rack, s.h[w] || 0), S = this.hp?.state; if (V.job ? !S : !o.point || (this.kind === 'fmotor' && this.bench && !o.pointF)) return;
     const turn = (s) => D.v / CAR.R * 60 / TAU * D.pace(V.x + s), pace = (s) => n0(Math.abs(turn(s)));
     const tilt = () => { const u = q(w[0]), y = [2 * (u[0] * u[1] - u[3] * u[2]), 1 - 2 * (u[0] ** 2 + u[2] ** 2), 2 * (u[1] * u[2] + u[3] * u[0])]; return { steer: Math.atan2(-y[0], y[1]) / TAU * 360, camber: Math.asin(y[2]) / TAU * 360 }; };
     const R = {
@@ -212,7 +218,7 @@ export class Play {
       flow: () => ['Flow', n0(S.m), 'g/s'], plo: () => ['In', n1(S.lo), 'bar'], phi: () => ['Out', n1(S.hi), 'bar'],
       kmh: () => ['Speed', n0(D.v * 3.6), 'km/h'], power: () => ['Battery', n0(o.battery / 1e3), 'kW'], rear: () => ['Rear motor', n0(o.rear), 'Nm'], front: () => ['Front motor', n0(o.front), 'Nm'], wheel: () => ['Steering', deg(Math.abs(D.wheelAt)), ''], g: () => ['Sideways', n1(Math.abs(o.g) || 0).replace('0.0', '0'), 'g'],
       rpm: () => ['Speed', n0(o.rpm), 'rpm'], nm: () => ['Torque', n0(o.rear), 'Nm'], kw: () => ['Power', n0(o.mech / 1e3), 'kW'], eff: () => ['Efficiency', o.eff ? n0(o.eff * 100) : '–', '%'], volt: () => ['Voltage', n0(o.point.volt / Math.SQRT2), 'V'], amp: () => ['Current', n0(o.point.amps / Math.SQRT2), 'A'],
-      famp: () => ['Current', n0(o.pointF.amps / Math.SQRT2), 'A'], slip: () => ['Slip', o.w ? n1(o.pointF.slip / (2 * o.w + o.pointF.slip) * 100) : '–', '%'], bar: () => ['In one bar', n0(o.pointF.bar / Math.SQRT2), 'A'], cage: () => ['Rotor heat', n1(o.pointF.cage / 1e3), 'kW'],
+      famp: () => ['Current', n0(o.pointF.amps / Math.SQRT2), 'A'], slip: () => ['Slip', o.w ? n1(o.pointF.slip / (2 * o.w + o.pointF.slip) * 100) : '–', '%'], bar: () => ['In one bar', n0(Math.abs(o.pointF.bar) / Math.SQRT2), 'A'], loop: () => ['In the ring', n0(Math.abs(o.pointF.bar) / Math.SQRT2 * (this.rotor?.many || 0)), 'A'], cage: () => ['Rotor heat', n1(o.pointF.cage / 1e3), 'kW'],
       near: () => ['At the ends', this.space ? this.space.near().toFixed(2) : '–', 'T'],
       tooth: () => ['In the teeth', n1(o.point.tooth), 'T'], ratio: () => ['Gear ratio', '9.04', ''], circle: () => { const k = Math.abs(D.kappa), c = 2 * Math.hypot(1 / k + .798 + .12, CAR.base); return ['Circle', c < 100 ? n1(c) : '–', c < 100 ? 'm' : '']; },
       wrpm: () => ['Wheel', n0(D.v / CAR.R * 60 / TAU), 'rpm'], wnm: () => ['At wheels', n0(o.wheelTorque), 'Nm'], frpm: () => ['Motors', n0(o.rpm), 'rpm'], sidel: () => ['Left', pace('l'), 'rpm'], sider: () => ['Right', pace('r'), 'rpm'], ring: () => ['Ring gear', n0((turn('l') + turn('r')) / 2), 'rpm'], spiders: () => ['Spiders', n0(Math.abs(turn('l') - turn('r')) / 2 * this.motion.diff[1]), 'rpm'], rackmm: () => ['Rack', n0(Math.abs(s.rack) * 1000), 'mm'], pinion: () => ['Pinion', deg(Math.abs(D.wheelAt)), ''], nut: () => ['Ball nut', n1(Math.abs(s.rack) / .007), 'turns'], assist: () => ['Motor', n1(Math.abs(s.rack) / .007 * 64 / 26), 'turns'], left: () => ['Left wheel', deg(Math.abs(D.steer[0])), ''], right: () => ['Right wheel', deg(Math.abs(D.steer[1])), ''], steerw: () => ['Steered', deg(Math.abs(w === 'fr' ? D.steer[1] : D.steer[0])), ''],

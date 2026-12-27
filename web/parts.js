@@ -174,7 +174,7 @@ export const INFO = {
   end_plates: 'Clamp the stack together. Small holes drilled in them balance the rotor.',
   rotor_im: 'No magnets. The stator’s field creates a current in the aluminum cage, and the field then drags that current around with it.',
   rotor_core_im: 'Stacked steel with 74 closed slots, filled with aluminum.',
-  cage: '74 aluminum bars, cast in one piece with a ring at each end. All of the rotor’s current flows here.',
+  cage: '74 aluminum bars, cast in one piece with a ring at each end. A ring carries almost six times the current of one bar.',
   shaft: 'Carries the rotor. The gear on its end has 31 teeth and drives the gearbox.',
   bearings: 'Steel balls between two rings, so the shaft turns with very little friction.',
   br_outer: 'Pressed into the housing. It stands still.',

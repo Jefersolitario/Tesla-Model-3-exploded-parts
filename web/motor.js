@@ -76,8 +76,16 @@ ${lookup('pick', nt, nr, 60 * RAD)}
 vec4 fieldAt(sampler2D S,sampler2D R,float r,float ph,float th,float turn,out float s,out float k){
   if(r>RM){s=(ph-turn*20.*DEG)/(60.*DEG)+${f(-a0 / 60)};k=floor(s);return pick(S,s-k,(r-RM)/(RSO-RM),RM,RSO)*(mod(k,2.)<.5?1.:-1.);}
   s=(ph-th)/(60.*DEG)+.5;k=floor(s);return r>RRI?pick(R,s-k,(r-RRI)/(RM-RRI),RRI,RM)*(mod(k,2.)<.5?1.:-1.):vec4(0.);}
+// how far it is to the nearest outline of a slot, a magnet or the steel itself
+float outlines(float r,float ph,float s,float k){
+  if(r>RM){float j=floor(ph/(DEG*20./3.)+.5),q=ph-j*DEG*20./3.;return min(min(abs(slot(r*vec2(cos(q),sin(q)))),abs(r-RSI)),RSO-r);}
+  float q=(s-k-.5)*60.*DEG;return min(abs(magnetD(vec2(r*cos(q),abs(r*sin(q))))),min(RRO-r,r-RRI));}
 `;
   }
+  /* the view in space (field3d.js): slices along the steel (in lengths of it) and which kind of rotor block each shows, where lines leave the end of the steel, and the pictures */
+  cut() { return { slices: [[-.5, 0], [-.32, 0], [-.12, 1], [.12, 1], [.32, 0], [.5, 0]], feet: [.046, .054, .062, .0690, .0742, .0790, .0850, .0920, .0990], turns: [-25, -17.5, -10, -2.5, 5, 12.5, 20, 27.5], gap: [.07, .078, .086], steps: [.0054, .0036], way: 1, kinds: [this.outer, this.inner].map(B => [B.stator.tex, B.rotor.tex]) }; }
+  /* both pictures for this moment, the angles that belong to them, and the currents as the outer blocks see them */
+  slices(th, d, q, w) { const O = this.solve(th, d, q, w, this.outer), I = this.solve(th, d, q, w, this.inner), c = Math.cos(3 * O.lead), s = Math.sin(3 * O.lead); return { angles: [O.th, O.turn, I.th, I.turn], end: O.th, d: d * c + q * s, q: q * c - d * s }; }
 
   /* the cut face: a disc across the shaft at height y, looking at it from the car's right side */
   mesh(engine, x, y, z) {

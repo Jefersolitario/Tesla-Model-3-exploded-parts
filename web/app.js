@@ -65,7 +65,7 @@ function start(e, man, table) {
   const liftFor = (i) => { if (!i) return 0; const o = goalOpen.slice(); o[i] = 1; const keep = a.up[i]; a.up[i] = 0; const b = a.box(i, o); a.up[i] = keep; return Math.max(0, .07 - b[2] - raise(N[i].p)); };
   const lift = {}, raise = (i) => { let l = 0; for (; i > 0; i = N[i].p) l += (lift[i] || 0) * goalOpen[i]; return l; };      // how far a group and everything it sits in are held above the floor
   const boxGoal = (i) => { const b = a.box(i, goalOpen), l = raise(i); b[2] += l; b[5] += l; return b; };
-  function reframe() { const b = play.V ? play.frameBox() : boxGoal(focus), m = i0(focus) ? .93 + .05 * goalOpen[0] : 1.0, f = frameOf(b, T.az, T.el); T.d = f.d * m; T.x = f.c[0]; T.y = f.c[1]; T.z = f.c[2]; }
+  function reframe() { const b = play.V ? play.frameBox() : boxGoal(focus), m = i0(focus) ? .93 + .05 * goalOpen[0] : 1.0, f = frameOf(b, T.az, T.el); T.d = f.d * m * (play.V?.close || 1); T.x = f.c[0]; T.y = f.c[1]; T.z = f.c[2]; }
   const i0 = (i) => i === 0;
   /* a group can name its best angle; otherwise try a few and keep the one that shows it largest */
   function bestView(i) {

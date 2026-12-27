@@ -15,7 +15,7 @@ const ready = (id, view) =>
     if (p.on) p.stop();
     v.go(v.id(id));
     p.start(null, view);
-    for (let i = 0; i < 200 && (p.loading || !(p.V.job ? p.hp : p.V.disc ? p.field : p.drive.f)); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 200 && (p.loading || !(p.V.job ? p.hp : p.V.disc ? p.field : p.V.fdisc ? p.ff : p.drive.f)); i++) await new Promise((r) => setTimeout(r, 50));
     v.snap();
     for (let i = 0; i < 10; i++) v.run(0.02, 0.02);
   }, [id, view]);
@@ -100,19 +100,22 @@ for (const q of field) {
 }
 ok('sum of the three phase currents', field[0].sum, 0.01, ' A');
 
-// ---- the rear motor in space: past the ends no flux may appear or vanish, and lines that leave the steel must come back to it
-await page.evaluate(async () => { const p = window.viewer.play; p.view = 's'; p.apply(); await p.deep(); });
-const space = await page.evaluate(() => {
-  const S = window.viewer.play.space, E = S.e, nf = E.angles, nz = E.z.length, nr = E.r.length, b = (z, r, k, c) => S.B[((z * nr + r) * (nf + 1) + k) * 3 + c], out = [];
-  for (const [d, q] of [[0, 0], [-200, 250], [-480, -600]]) {
-    S.blend(d, q); let net = 0, all = 0; const add = (x) => { net += x; all += Math.abs(x); }, dp = Math.PI / 3 / nf;
+// ---- both motors in space: past the ends no flux may appear or vanish, and lines that leave the steel must come back to it
+const inSpace = (loads) => page.evaluate(async (loads) => {
+  const p = window.viewer.play; p.view = 's'; p.apply(); await p.deep();
+  const S = p.space, E = S.e, nf = E.angles, nz = E.z.length, nr = E.r.length, b = (z, r, k, c) => S.B[((z * nr + r) * (nf + 1) + k) * 3 + c], out = [];
+  for (const [d, q] of loads) {
+    S.blend(d, q); let net = 0, all = 0; const add = (x) => { net += x; all += Math.abs(x); }, dp = Math.PI / E.pairs / nf;
     for (let r = 0; r < nr - 1; r++) for (let k = 0; k < nf; k++) { const R = (E.r[r] + E.r[r + 1]) / 2, a = R * (E.r[r + 1] - E.r[r]) * dp, m = (z) => (b(z, r, k, 2) + b(z, r + 1, k, 2) + b(z, r, k + 1, 2) + b(z, r + 1, k + 1, 2)) / 4; add(-m(1) * a); add(m(nz - 1) * a); }
     for (let z = 1; z < nz - 1; z++) { const h = E.z[z + 1] - E.z[z]; for (let k = 0; k < nf; k++) for (const [r, s] of [[0, -1], [nr - 1, 1]]) add((s * (b(z, r, k, 0) + b(z + 1, r, k, 0) + b(z, r, k + 1, 0) + b(z + 1, r, k + 1, 0)) / 4) * E.r[r] * dp * h); for (let r = 0; r < nr - 1; r++) for (const [k, s] of [[0, -1], [nf, 1]]) add((s * (b(z, r, k, 1) + b(z + 1, r, k, 1) + b(z, r + 1, k, 1) + b(z + 1, r + 1, k, 1)) / 4) * (E.r[r + 1] - E.r[r]) * h); }
     S.trace(); let home = 0; const P = S.px.length / S.lines / 4; for (let l = 0; l < S.lines; l++) if (S.px[((l + 1) * P - 1) * 4 + 2] <= 0.0004) home++; out.push([d, q, net / all, home / S.lines]);
   }
   S.now = [NaN, NaN]; return out;
-});
-for (const [d, q, net, home] of space) { ok(`past the ends, currents ${d} / ${q} A: flux that appears from nowhere`, net * 100, 8, ' %'); ok(`${' '.repeat(4)}lines that do not come back to the steel`, (1 - home) * 100, 25, ' %'); }
+}, loads);
+for (const [name, loads] of [['rear', [[0, 0], [-200, 250], [-480, -600]]], ['front', [[12, 0], [48, 220], [84, -400], [144, 620]]]]) {
+  if (name === 'front') await ready('duf', 'b');
+  for (const [d, q, net, home] of await inSpace(loads)) { ok(`${name}, past the ends, currents ${d} / ${q} A: flux that appears from nowhere`, net * 100, 8, ' %'); ok(`${' '.repeat(4)}lines that do not come back to the steel`, (1 - home) * 100, 25, ' %'); }
+}
 
 // ---- the front motor: torque from the picture, and the current that the slipping field drives through its bars
 await ready('duf', 'b');
@@ -132,9 +135,20 @@ const cage = await page.evaluate(() => {
   return out;
 });
 for (const q of cage) {
-  ok(`front, ${Math.round(q.got)} Nm at ${q.rpm} rpm: torque of the picture against the number shown`, q.tq - q.got, 6, ' Nm');
+  ok(`front, ${Math.round(q.got)} Nm at ${q.rpm} rpm: torque of the flat picture against the number shown, which includes the ends`, q.tq - q.got, 6, ' Nm');
   ok(`${' '.repeat(4)}bar current that the slip of the drawn field would drive, against the one shown`, (q.driven / q.bar - 1) * 100, 5, ' %');
 }
+
+// ---- the cage: what the bars push into the end ring must flow around in it
+const rings = await page.evaluate(() => {
+  const M = window.viewer.play.infoF, R = window.viewer.play.rotor, { r, z, j, gap } = M.cage, dr = r[1] - r[0], n = z.length, edge = [gap]; for (let i = 0; i < n; i++) edge.push(2 * z[i] - edge[i]);      // the heights are the middles of layers
+  let around = 0, enter = 0; j.forEach((row, i) => row.forEach((q, k) => { around += q[0] * 1e6 * dr * (edge[i + 1] - edge[i]); }));
+  // along the shaft, close to the steel: a quarter of the wave holds the current of the bars of half a pole
+  for (let k = 0; k < r.length; k++) enter += (j[0][k][2] + (j[0][k][2] - j[1][k][2]) * (z[0] - gap) / (z[1] - z[0])) * 1e6 * r[k] * dr / 2;
+  return { around, enter, many: R.many };
+});
+ok('end ring: current around it against the sum of the bars', (rings.around / rings.many - 1) * 100, 2, ' %');
+ok('end ring: current that comes in from the bars against what flows around', (rings.enter / rings.around - 1) * 100, 4, ' %');
 
 // ---- the heat pump: heat out = heat in + work
 await ready('thermal', 'heat');

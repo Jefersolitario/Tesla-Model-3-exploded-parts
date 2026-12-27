@@ -170,7 +170,7 @@ export const DOES = {
   end_plates: 'Press the steel sheets together and correct the rotor’s balance, so it does not shake at high speed.',
   rotor_im: 'Follows the turning field, but always a little slower while it drives. That small difference, the slip, is what creates the current in its bars.',
   rotor_core_im: 'Guide the magnetic field through the rotor and hold the aluminum bars in place.',
-  cage: 'Carries the current that the stator’s field creates. The field pushes on that current, and the push turns the rotor.',
+  cage: 'Carries the current that the stator’s field creates. The field pushes on that current and so turns the rotor. The rings lead the current from pole to pole.',
   shaft: 'Carries the motor’s torque to the first gear. At this point the speed is high and the torque still low.',
   bearings: 'Hold the shaft exactly in place and let it turn with very little friction.',
   br_outer: 'Give the balls a hard, smooth track and pass their load into the housing.',

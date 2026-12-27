@@ -13,6 +13,9 @@
 // B, dB/dH and energy of the steel, listed over asinh(H / H0)
 static int NT;
 static double S1, H0, *TB, *TD, *TW;
+// 0: the true slope of the curve. Towards 1 the steel is taken to be stiffer than it is, for careful first steps far from the solution
+static double SOFT = 0;
+void soften(double x) { SOFT = x; }
 void table(int n, double smax, double h0, const double *b, const double *d, const double *w) {
   NT = n; S1 = smax; H0 = h0;
   TB = malloc(n * 8); TD = malloc(n * 8); TW = malloc(n * 8);
@@ -92,14 +95,14 @@ double assemble(int n2, int nt, int nl, int ne, const int *tri, const int *edge,
               steel(H, &bb, &d, &w);
               bb = kfe * bb + (1 - kfe) * MU0 * H; d = kfe * d + (1 - kfe) * MU0;
               F += vol * (kfe * w + (1 - kfe) * .5 * MU0 * H * H + .5 * muz * hz * hz);
-              double s = bb / H, k = (d - s) / (H * H);
+              double s = bb / H, k = (1 - SOFT) * (d - s) / (H * H);
               B[0] = s * hx; B[1] = s * hy; B[2] = muz * hz;
               D[0] = s + k * hx * hx; D[1] = s + k * hy * hy; D[2] = k * hx * hy; D[3] = muz;
             } else {
               double H = sqrt(hx * hx + hy * hy + hz * hz) + 1e-9, bb, d, w;
               steel(H, &bb, &d, &w);
               F += vol * w;
-              double s = bb / H, k = (d - s) / (H * H);
+              double s = bb / H, k = (1 - SOFT) * (d - s) / (H * H);
               B[0] = s * hx; B[1] = s * hy; B[2] = s * hz;
               D[0] = s + k * hx * hx; D[1] = s + k * hy * hy; D[2] = k * hx * hy; D[3] = s + k * hz * hz; D[4] = k * hx * hz; D[5] = k * hy * hz;
             }
@@ -155,4 +158,89 @@ void pattern(int nl, int nf, const int *ptr2, const int *ind2, long *ptr, int *i
         for (int a = ptr2[i]; a < ptr2[i + 1]; a++) ind[o++] = q * nf + ind2[a];
     }
   ptr[(long)(nl + 1) * nf] = o;
+}
+
+/* How the field W meets np current patterns tp[np][nl+1][ne] of one ampere each: lam[p] is the flux that pattern p catches. For pattern q, r is
+   what one more ampere of it changes in the equations at every node, and the result is the same second derivative for the current itself */
+double couple(int n2, int nt, int nl, int ne, const int *tri, const int *edge, const double *es, const double *b, const double *c, const double *area,
+    const double *dz, const unsigned char *mat, double kfe, double muz, const double *t, const double *W, int np, const double *tp, double *lam, int q, double *r) {
+  double S = 0;
+  int nth = omp_get_max_threads();
+  long nr = (long)(nl + 1) * n2, plane = (long)(nl + 1) * ne;
+  double **R = calloc(nth, sizeof(void *));
+  double *Lm = calloc((size_t)nth * (np + 8), 8);
+  static const double g[2] = {0.21132486540518712, 0.78867513459481288};
+  static const double L[3][3] = {{2. / 3, 1. / 6, 1. / 6}, {1. / 6, 2. / 3, 1. / 6}, {1. / 6, 1. / 6, 2. / 3}};
+  #pragma omp parallel reduction(+ : S)
+  {
+    int me = omp_get_thread_num();
+    double *rr = q >= 0 ? calloc(nr, 8) : 0, *lm = Lm + (size_t)me * (np + 8);
+    R[me] = rr;
+    double *p0 = malloc(np * 24), *p1 = malloc(np * 24);
+    #pragma omp for schedule(static)
+    for (int l = 0; l < nl; l++)
+      for (int e = 0; e < nt; e++) {
+        const int *v = tri + 3 * e;
+        const double *be = b + 3 * e, *ce = c + 3 * e;
+        int any = 0, m = mat[l * (long)nt + e];
+        for (int p = 0; p < np; p++)
+          for (int i = 0; i < 3; i++) {
+            long o = p * plane + edge[3 * e + i];
+            p0[3 * p + i] = es[3 * e + i] * tp[o + l * (long)ne]; p1[3 * p + i] = es[3 * e + i] * tp[o + (l + 1) * (long)ne];
+            any |= p0[3 * p + i] != 0 || p1[3 * p + i] != 0;
+          }
+        if (!any) continue;
+        double h = dz[l], vol = area[e] * h / 6, w0[3], w1[3], t0[3], t1[3], f[6] = {0};
+        for (int i = 0; i < 3; i++) {
+          int k = edge[3 * e + i];
+          w0[i] = W[l * (long)n2 + v[i]]; w1[i] = W[(l + 1) * (long)n2 + v[i]];
+          t0[i] = es[3 * e + i] * t[l * (long)ne + k]; t1[i] = es[3 * e + i] * t[(l + 1) * (long)ne + k];
+        }
+        for (int a = 0; a < 3; a++) {
+          const double *y = L[a];
+          double ex[3], ey[3], x0 = 0, y0 = 0, x1 = 0, y1 = 0, dw = 0;
+          for (int i = 0; i < 3; i++) {
+            int j = (i + 1) % 3;
+            ex[i] = y[i] * be[j] - y[j] * be[i]; ey[i] = y[i] * ce[j] - y[j] * ce[i];
+            x0 += t0[i] * ex[i] - w0[i] * be[i]; y0 += t0[i] * ey[i] - w0[i] * ce[i];
+            x1 += t1[i] * ex[i] - w1[i] * be[i]; y1 += t1[i] * ey[i] - w1[i] * ce[i];
+            dw += y[i] * (w1[i] - w0[i]);
+          }
+          double hz = -dw / h;
+          for (int u_ = 0; u_ < 2; u_++) {
+            double u = g[u_], o = 1 - u, hx = o * x0 + u * x1, hy = o * y0 + u * y1, B[3], D[6] = {0};
+            if (m == 0) { B[0] = MU0 * hx; B[1] = MU0 * hy; B[2] = MU0 * hz; D[0] = D[1] = D[3] = MU0; }
+            else {
+              double H = sqrt(hx * hx + hy * hy + (m == 2 ? hz * hz : 0)) + 1e-9, bb, d, w;
+              steel(H, &bb, &d, &w);
+              if (m == 1) { bb = kfe * bb + (1 - kfe) * MU0 * H; d = kfe * d + (1 - kfe) * MU0; }
+              double s = bb / H, k = (1 - SOFT) * (d - s) / (H * H);
+              B[0] = s * hx; B[1] = s * hy; B[2] = (m == 1 ? muz : s) * hz;
+              D[0] = s + k * hx * hx; D[1] = s + k * hy * hy; D[2] = k * hx * hy; D[3] = m == 1 ? muz : s + k * hz * hz;
+              if (m == 2) { D[4] = k * hx * hz; D[5] = k * hy * hz; }
+            }
+            for (int p = 0; p < np; p++) {
+              double tx = 0, ty = 0;
+              for (int i = 0; i < 3; i++) { double z = o * p0[3 * p + i] + u * p1[3 * p + i]; tx += z * ex[i]; ty += z * ey[i]; }
+              lm[p] += vol * (B[0] * tx + B[1] * ty);
+              if (p == q) {
+                double a0 = D[0] * tx + D[2] * ty, a1 = D[2] * tx + D[1] * ty, a2 = D[4] * tx + D[5] * ty;
+                S += vol * (a0 * tx + a1 * ty);
+                for (int i = 0; i < 3; i++) { double f0 = vol * (a0 * be[i] + a1 * ce[i]), fz = vol * a2 * y[i] / h; f[i] += f0 * o - fz; f[i + 3] += f0 * u + fz; }
+              }
+            }
+          }
+        }
+        if (q >= 0) for (int i = 0; i < 6; i++) rr[(l + i / 3) * (long)n2 + v[i % 3]] += f[i];
+      }
+    free(p0); free(p1);
+    if (q >= 0) {
+      #pragma omp for schedule(static)
+      for (long i = 0; i < nr; i++) { double s = 0; for (int k = 0; k < nth; k++) s += R[k][i]; r[i] = s; }
+      free(rr);
+    }
+  }
+  for (int p = 0; p < np; p++) { lam[p] = 0; for (int k = 0; k < nth; k++) lam[p] += Lm[(size_t)k * (np + 8) + p]; }
+  free(R); free(Lm);
+  return S;
 }

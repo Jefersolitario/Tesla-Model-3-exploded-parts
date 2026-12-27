@@ -10,10 +10,13 @@ A second way to write Maxwell's equations serves here, which also checks the fir
 T0 is easy to write down: any field whose curl is the current, here one that points outwards and only exists where copper is. The rest,
 W, is one unknown per node, and it follows from div B = 0. On a flat slice both ways agree within about 1 %."""
 
+import base64
 import ctypes
+import gzip
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import pypardiso
@@ -24,9 +27,10 @@ from scipy.spatial import cKDTree
 import motor_solver as MS
 from motor_geom import *
 from motor_solver import AIR, ALPHA0, BAR0, BR, IRON, KFE, MAGN, MAGP, MU0, MUR, PATHS, SHAFT, mesh_rotor, mesh_stator
-from paths import CACHE
+from paths import CACHE, WEB
 
-HERE = __import__("pathlib").Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent
+num = ctypes.c_double
 NM = 135  # nodes per pole on the circle in the air gap: the rotor turns in steps of 60/135 degrees
 D0 = np.radians(70.0)  # electrical angle at which the rotor's pole faces phase A
 # the end turns: 8 mm straight out of the slot, then sideways by half a pole pitch, 41 mm high. Neighbouring layers lean opposite ways
@@ -42,7 +46,7 @@ def library():
     if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
         subprocess.run(["cc", "-O3", "-march=native", "-ffast-math", "-fopenmp", "-shared", "-fPIC", "-o", str(out), str(src), "-lm"], check=True)
     lib = ctypes.CDLL(str(out))
-    lib.assemble.restype = ctypes.c_double
+    lib.assemble.restype = lib.couple.restype = num
     # the steel curve, finely listed
     curve = PchipInterpolator(MS._B, MS._H)
     b, far = np.linspace(0, 2.3, 4000), np.linspace(2.3, 6, 400)[1:]
@@ -53,7 +57,7 @@ def library():
     d = np.gradient(bb, h)
     d[0] = d[1]
     w = np.r_[0, np.cumsum((bb[1:] + bb[:-1]) / 2 * np.diff(h))]
-    lib.table(n, ctypes.c_double(top), ctypes.c_double(h0), *(at(q) for q in (bb, np.maximum(d, MU0), w)))
+    lib.table(n, num(top), num(h0), *(at(q) for q in (bb, np.maximum(d, MU0), w)))
     return lib
 
 
@@ -62,36 +66,160 @@ def at(a):
     return a.ctypes.data_as(ctypes.c_void_p)
 
 
-class Motor3D:
-    """inside, beyond: thickness of the layers with and without steel. flat: a slice of an endless motor, 1 m thick, for comparison"""
+class Prisms:
+    """a flat mesh pulled along the shaft: V, T, R are its points, triangles and regions, dz the thickness of the layers, the first nin of them
+    with steel. mat says for every layer and triangle: 0 air or copper, 1 steel sheets, 2 solid steel, 3 magnet"""
 
-    def __init__(s, inside, beyond, flat=False, br=BR):
-        s.lib = library()
-        vs, ts, rs = mesh_stator(0.0016, NM, True)
-        vr, tr, rr = mesh_rotor(0.0016 * 1.1, NM, True)
-        s.ns, s.nts = len(vs), len(ts)
-        s.V, s.T, s.R = np.vstack([vs, vr]), np.vstack([ts, tr + s.ns]).astype(np.int32), np.r_[rs, rr]
-        x, y = s.V[s.T, 0], s.V[s.T, 1]
+    def __init__(s, V, T, R, dz, nin, mat, push=None):
+        s.lib, s.V, s.T, s.R = library(), V, np.ascontiguousarray(T, np.int32), R
+        x, y = V[T, 0], V[T, 1]
         b = np.stack([y[:, 1] - y[:, 2], y[:, 2] - y[:, 0], y[:, 0] - y[:, 1]], 1)
         c = np.stack([x[:, 2] - x[:, 1], x[:, 0] - x[:, 2], x[:, 1] - x[:, 0]], 1)
         s.area = 0.5 * (x * b).sum(1)
         assert (s.area > 0).all()
         s.b, s.c = (np.ascontiguousarray(q / 2 / s.area[:, None]) for q in (b, c))
-        # every edge of the flat mesh once
-        nt, E = len(s.T), np.concatenate([s.T[:, [0, 1]], s.T[:, [1, 2]], s.T[:, [2, 0]]])
-        u, back = np.unique(E.min(1).astype(np.int64) * len(s.V) + E.max(1), return_inverse=True)
-        s.edge = np.ascontiguousarray(back.reshape(3, nt).T.astype(np.int32))
-        s.es = np.ascontiguousarray(np.where(E[:, 0] < E[:, 1], 1.0, -1.0).reshape(3, nt).T)
-        s.E = np.stack([u // len(s.V), u % len(s.V)], 1)
-        s.dz = np.r_[inside, beyond].astype(float)
-        s.nin, s.nl, s.z, s.flat = len(inside), len(s.dz), np.r_[0, np.cumsum(s.dz)], flat
-        s.mat = np.zeros((s.nl, nt), np.uint8)  # past the steel everything is air, except the shaft
-        s.mat[: s.nin][:, s.R == IRON] = 1
-        s.mat[: s.nin][:, (s.R == MAGP) | (s.R == MAGN)] = 3
-        s.mat[:, s.R == SHAFT] = 2
-        push = np.zeros((nt, 2))
-        push[s.R == MAGP], push[s.R == MAGN] = N, N * [1, -1]
-        s.mx, s.my = (np.ascontiguousarray(push[:, k] * br) for k in (0, 1))
+        s.E, s.edge, s.es = edges(T, len(V))
+        s.dz = np.ascontiguousarray(dz, float)
+        s.nin, s.nl, s.z = nin, len(dz), np.r_[0, np.cumsum(dz)]
+        s.mat = np.ascontiguousarray(mat)
+        push = np.zeros((len(T), 2)) if push is None else push  # what the magnets add to B (T)
+        s.mx, s.my = (np.ascontiguousarray(push[:, k]) for k in (0, 1))
+        s.direct = None
+
+    def number(s, rep, sg):
+        """which node stands for which (and with which sign): gives every free one a number and lists what the matrix looks like"""
+        n = len(s.V)
+        for _ in range(3):
+            sg = sg * np.where(rep != rep[rep], sg[rep], 1)
+            rep = rep[rep]
+        free = rep == np.arange(n)
+        num = -np.ones(n, np.int32)
+        num[free] = np.arange(free.sum())
+        s.nf, s.rep, s.sg = int(free.sum()), num[rep].astype(np.int32), sg.astype(float)
+        t = s.rep[s.T]
+        r, c = np.repeat(t, 3, 1).ravel(), np.tile(t, 3).ravel()
+        A = sp.csr_matrix((np.ones(len(r)), (r, c)), (s.nf, s.nf))
+        A.sum_duplicates()
+        A.sort_indices()
+        s.p2, i2 = A.indptr.astype(np.int32), A.indices.astype(np.int32)
+        A.data = np.arange(A.nnz) + 1.0
+        s.pos = np.ascontiguousarray((np.asarray(A[r, c]).ravel().astype(np.int64) - 1 - s.p2[r]).astype(np.int32))
+        s.nnz, s.n = int((3 * (s.nl + 1) - 2) * A.nnz), (s.nl + 1) * s.nf
+        ptr, ind, s.K = np.zeros(s.n + 1, np.int64), np.zeros(s.nnz, np.int32), np.zeros(s.nnz)
+        s.lib.pattern(s.nl, s.nf, at(s.p2), at(i2), at(ptr), at(ind))
+        s.full = (np.arange(s.nl + 1)[:, None] * s.nf + s.rep).ravel()
+        s.sf = np.tile(s.sg, s.nl + 1)
+        # the direct solver wants the upper half of the matrix
+        row = np.repeat(np.arange(s.n), np.diff(ptr))
+        up = np.where(ind >= row)[0]
+        up = up[np.lexsort((ind[up], row[up]))]
+        s.up, s.ui, s.uj = up, np.r_[0, np.cumsum(np.bincount(row[up], minlength=s.n))].astype(np.int32), ind[up].astype(np.int32)
+        if s.direct:
+            s.direct.free_memory(everything=True)
+        s.direct, s.new = pypardiso.PyPardisoSolver(mtype=2), True
+
+    def _mesh(s):
+        return len(s.V), len(s.T), s.nl, len(s.E), at(s.T), at(s.edge), at(s.es), at(s.b), at(s.c), at(s.area), at(s.dz), at(s.mat)
+
+    def energy(s, W, want=0, B=None):
+        """the energy, how it changes with every unknown and, if wanted, its second derivatives (in s.K) and B in every prism"""
+        r = np.zeros_like(W)
+        F = s.lib.assemble(
+            *s._mesh(), at(s.mx), at(s.my), num(MUR), num(KFE), num(MU0 / (1 - KFE)), at(s.t), at(W), at(r), want, at(s.rep), at(s.sg), s.nf, at(s.p2),
+            at(s.pos), at(s.K), ctypes.c_long(s.nnz), at(B) if B is not None else None,
+        )  # fmt: skip
+        return F, np.bincount(s.full, weights=r * s.sf, minlength=s.n)
+
+    def invert(s, rhs, afloat=False):
+        """solves the linear equations of one step for one or more right-hand sides. afloat: W has no fixed point, so one is chosen"""
+        A = sp.csr_matrix((s.K[s.up], s.uj, s.ui), (s.n, s.n))
+        A.has_sorted_indices = True
+        if afloat:
+            A.data[0] *= 2
+        s.direct.set_phase(12 if s.new else 22)
+        s.direct._call_pardiso(A, np.zeros((s.n, 1)))
+        s.new = False
+        s.direct.set_phase(33)
+        return s.direct._call_pardiso(A, np.asfortranarray(rhs))
+
+    def far(s, slope, f):
+        """how far to go along a step: to where the energy stops falling. slope: how fast it falls at the start, f: the same further on"""
+        lo, flo, hi, fhi, a = 0.0, slope, None, None, 1.0
+        for _ in range(8):
+            g = f(a)
+            if abs(g) <= 0.25 * abs(slope):
+                break
+            if g < 0:
+                lo, flo = a, g
+            else:
+                hi, fhi = a, g
+            a = 2 * a if hi is None else lo + (hi - lo) * min(0.9, max(0.1, flo / (flo - fhi)))
+        return a
+
+    def couple(s, W, patterns, q=-1):
+        """how the field meets currents of one ampere, given as T0 along the edges: the flux each pattern catches. For pattern q also what one more
+        ampere of it changes in the equations, and in its own flux"""
+        flux, r, patterns = np.zeros(len(patterns)), np.zeros_like(W), np.ascontiguousarray(patterns)
+        own = s.lib.couple(*s._mesh(), num(KFE), num(MU0 / (1 - KFE)), at(s.t), at(W), len(patterns), at(patterns), at(flux), q, at(r))
+        return flux, own, np.bincount(s.full, weights=r * s.sf, minlength=s.n) if q >= 0 else None
+
+    def finish(s, W):
+        s.W, B = W, np.zeros((s.nl * len(s.T), 3))
+        s.energy(W, 0, B)
+        s.B = B.reshape(s.nl, -1, 3)
+
+    def shear(s, bore, middle, rotor, stator):
+        """torque (Nm) of every layer: the magnetic shear stress averaged over the air gap. stator: which triangles belong to it"""
+        c = s.V[s.T].mean(1)
+        r, T, gap = np.hypot(*c.T), np.zeros(s.nl), s.R == s.GAP
+        for q, w in ((gap & stator & (r < bore), bore - middle), (gap & ~stator & (r > rotor), middle - rotor)):
+            br = (s.B[:, q, 0] * c[q, 0] + s.B[:, q, 1] * c[q, 1]) / r[q]
+            bt = (-s.B[:, q, 0] * c[q, 1] + s.B[:, q, 1] * c[q, 0]) / r[q]
+            T += (r[q] * br * bt * s.area[q]).sum(1) * s.dz / w / MU0 / 2
+        return T
+
+    def around(s, sides, sign, angle):
+        """B at the nodes of the planes past the steel, from the prisms that meet there: averages weighted by size, first in the plane, then between
+        the layers. sides: pairs of edges of the sector that are the same place, `angle` apart; sign: whether the next sector has the other sign"""
+        n, E, dz = len(s.V), s.B[s.nin :], s.dz[s.nin :]
+        size = np.bincount(s.T.ravel(), np.repeat(s.area, 3), n)
+        N_ = np.stack([np.stack([np.bincount(s.T.ravel(), np.repeat(e[:, c] * s.area, 3), n) for c in range(3)], 1) for e in E])
+        co, si = np.cos(angle), np.sin(angle)
+        turn = np.array([[co, -si, 0], [si, co, 0], [0, 0, 1]])
+        total = size.copy()
+        for a, b in sides:
+            Na, Nb = N_[:, a].copy(), N_[:, b].copy()
+            N_[:, a] += sign * Nb @ turn
+            N_[:, b] += sign * Na @ turn.T
+            total[a], total[b] = size[a] + size[b], size[a] + size[b]
+        N_ /= total[None, :, None]
+        return np.concatenate([N_[:1], (N_[:-1] * dz[1:, None, None] + N_[1:] * dz[:-1, None, None]) / (dz[1:] + dz[:-1])[:, None, None], N_[-1:]])
+
+
+def edges(T, n):
+    """every edge of a flat mesh once (its two nodes, the lower number first), which three belong to each triangle, and whether they run along or against it"""
+    E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]).astype(np.int64)
+    u, back = np.unique(E.min(1) * n + E.max(1), return_inverse=True)
+    return np.stack([u // n, u % n], 1), np.ascontiguousarray(back.reshape(3, -1).T, np.int32), np.ascontiguousarray(np.where(E[:, 0] < E[:, 1], 1.0, -1.0).reshape(3, -1).T)
+
+
+class Motor3D(Prisms):
+    """inside, beyond: thickness of the layers with and without steel. flat: a slice of an endless motor, 1 m thick, for comparison"""
+
+    GAP = AIR
+
+    def __init__(s, inside, beyond, flat=False, br=BR):
+        vs, ts, rs = mesh_stator(0.0016, NM, True)
+        vr, tr, rr = mesh_rotor(0.0016 * 1.1, NM, True)
+        s.ns, s.nts, s.flat = len(vs), len(ts), flat
+        R = np.r_[rs, rr]
+        mat = np.zeros((len(inside) + len(beyond), len(R)), np.uint8)  # past the steel everything is air, except the shaft
+        mat[: len(inside)][:, R == IRON] = 1
+        mat[: len(inside)][:, (R == MAGP) | (R == MAGN)] = 3
+        mat[:, R == SHAFT] = 2
+        push = np.zeros((len(R), 2))
+        push[R == MAGP], push[R == MAGN] = N * br, N * [br, -br]
+        super().__init__(np.vstack([vs, vr]), np.vstack([ts, tr + s.ns]), R, np.r_[inside, beyond], len(inside), mat, push)
         s.t1 = s._currents()
         s._edges()
         s.W = np.zeros((s.nl + 1) * len(s.V))
@@ -157,47 +285,12 @@ class Motor3D:
             on = s.cs[k - m * NM]
             rep[s.cr[j]], sg[s.cr[j]] = rep[on], (1 - 2 * (m % 2)) * sg[on]
         rep[s.cr[NM]], sg[s.cr[NM]] = rep[s.cr[0]], -sg[s.cr[0]]
-        for _ in range(3):
-            sg = sg * np.where(rep != rep[rep], sg[rep], 1)
-            rep = rep[rep]
-        free = rep == np.arange(n)
-        num = -np.ones(n, np.int32)
-        num[free] = np.arange(free.sum())
-        s.nf, s.rep, s.sg = int(free.sum()), num[rep].astype(np.int32), sg.astype(float)
-        t = s.rep[s.T]
-        r, c = np.repeat(t, 3, 1).ravel(), np.tile(t, 3).ravel()
-        A = sp.csr_matrix((np.ones(len(r)), (r, c)), (s.nf, s.nf))
-        A.sum_duplicates()
-        A.sort_indices()
-        s.p2, i2 = A.indptr.astype(np.int32), A.indices.astype(np.int32)
-        A.data = np.arange(A.nnz) + 1.0
-        s.pos = np.ascontiguousarray((np.asarray(A[r, c]).ravel().astype(np.int64) - 1 - s.p2[r]).astype(np.int32))
-        s.nnz, s.n = int((3 * (s.nl + 1) - 2) * A.nnz), (s.nl + 1) * s.nf
-        ptr, ind, s.K = np.zeros(s.n + 1, np.int64), np.zeros(s.nnz, np.int32), np.zeros(s.nnz)
-        s.lib.pattern(s.nl, s.nf, at(s.p2), at(i2), at(ptr), at(ind))
-        s.full = (np.arange(s.nl + 1)[:, None] * s.nf + s.rep).ravel()
-        s.sf = np.tile(s.sg, s.nl + 1)
-        # the direct solver wants the upper half of the matrix
-        row = np.repeat(np.arange(s.n), np.diff(ptr))
-        up = np.where(ind >= row)[0]
-        up = up[np.lexsort((ind[up], row[up]))]
-        s.up, s.ui, s.uj = up, np.r_[0, np.cumsum(np.bincount(row[up], minlength=s.n))].astype(np.int32), ind[up].astype(np.int32)
-        s.direct, s.new = pypardiso.PyPardisoSolver(mtype=2), True
+        s.number(rep, sg)
 
     def currents(s, step, d, q):
         """currents in the bars of the three phases for peak phase currents d and q"""
         a = 3 * np.radians(step * 60 / NM) + D0 - np.array([0, 2, 4]) * np.pi / 3
         return (d * np.cos(a) - q * np.sin(a)) / PATHS
-
-    def energy(s, W, want=0, B=None):
-        r = np.zeros_like(W)
-        num = ctypes.c_double
-        F = s.lib.assemble(
-            len(s.V), len(s.T), s.nl, len(s.E), at(s.T), at(s.edge), at(s.es), at(s.b), at(s.c), at(s.area), at(s.dz), at(s.mat), at(s.mx), at(s.my),
-            num(MUR), num(KFE), num(MU0 / (1 - KFE)), at(s.t), at(W), at(r), want, at(s.rep), at(s.sg), s.nf, at(s.p2), at(s.pos), at(s.K), ctypes.c_long(s.nnz),
-            at(B) if B is not None else None,
-        )  # fmt: skip
-        return F, np.bincount(s.full, weights=r * s.sf, minlength=s.n)
 
     def solve(s, bars, tol=1e-7):
         """Newton's method: the energy has its lowest point where no flux is lost anywhere"""
@@ -207,52 +300,22 @@ class Motor3D:
         W = first[s.full] * s.sf
         F, g = s.energy(W, 1)
         for s.its in range(1, 61):
-            A = sp.csr_matrix((s.K[s.up], s.uj, s.ui), (s.n, s.n))
-            A.has_sorted_indices = True
-            s.direct.set_phase(12 if s.new else 22)
-            s.direct._call_pardiso(A, np.zeros((s.n, 1)))
-            s.new = False
-            s.direct.set_phase(33)
-            x = s.direct._call_pardiso(A, g[:, None]).ravel()
+            x = s.invert(g[:, None]).ravel()
             slope, dW = -g @ x, x[s.full] * s.sf
-            lo, flo, hi, fhi, a = 0.0, slope, None, None, 1.0
-            for _ in range(8):  # the lowest energy along the step: its slope must vanish there
-                f = -s.energy(W + a * dW)[1] @ x
-                if abs(f) <= 0.25 * abs(slope):
-                    break
-                if f < 0:
-                    lo, flo = a, f
-                else:
-                    hi, fhi = a, f
-                a = 2 * a if hi is None else lo + (hi - lo) * min(0.9, max(0.1, flo / (flo - fhi)))
+            a = s.far(slope, lambda a: -s.energy(W + a * dW)[1] @ x)
             W = W + a * dW
             if -slope / abs(F) < tol:
                 break
             F, g = s.energy(W, 1)
-        s.W, B = W, np.zeros((s.nl * len(s.T), 3))
-        s.energy(W, 0, B)
-        s.B = B.reshape(s.nl, -1, 3)
+        s.finish(W)
 
     def linkage(s, length):
-        """flux caught by the three phases (Wb). A little more current changes the energy by flux times current"""
-        e, base, out = 1e-4, s.t.copy(), []
-        for ph in range(3):
-            v = []
-            for x in (-e, e):
-                s.t = np.ascontiguousarray(base + x * s.t1[ph])
-                v.append(s.energy(s.W)[0])
-            out.append((v[1] - v[0]) / (2 * e))
-        s.t = base
-        return np.array(out) * NP / PATHS * length
+        """flux caught by the three phases (Wb)"""
+        return s.couple(s.W, s.t1)[0] * NP / PATHS * length
 
     def torque(s):
         """the magnetic shear stress averaged over the air gap, whole motor (Nm): along the steel, and past its ends"""
-        c = s.V[s.T].mean(1)
-        r, stator, T = np.hypot(*c.T), np.arange(len(s.T)) < s.nts, np.zeros(s.nl)
-        for q, w in (((s.R == AIR) & stator & (r < RSI), RSI - RM), ((s.R == AIR) & ~stator & (r > RRO), RM - RRO)):
-            br = (s.B[:, q, 0] * c[q, 0] + s.B[:, q, 1] * c[q, 1]) / r[q]
-            bt = (-s.B[:, q, 0] * c[q, 1] + s.B[:, q, 1] * c[q, 0]) / r[q]
-            T += (r[q] * br * bt * s.area[q]).sum(1) * s.dz / w / MU0 / 2
+        T = s.shear(RSI, RM, RRO, np.arange(len(s.T)) < s.nts)
         return T[: s.nin].sum() * 2 * NP, T[s.nin :].sum() * 2 * NP
 
 
@@ -280,20 +343,7 @@ def locate(V, T, P):
 
 def beyond(m, step):
     """B outwards, along the angle and along the shaft, on a grid of heights over the steel, radii and angles that turns with the rotor"""
-    n, E, dz = len(m.V), m.B[m.nin :], m.dz[m.nin :]
-    # from the prisms to the nodes: averages weighted by size, first in the plane, then between the layers
-    size = np.bincount(m.T.ravel(), np.repeat(m.area, 3), n)
-    N_ = np.stack([np.stack([np.bincount(m.T.ravel(), np.repeat(e[:, c] * m.area, 3), n) for c in range(3)], 1) for e in E])
-    co, si = np.cos(np.pi / 3), np.sin(np.pi / 3)
-    turn = np.array([[co, -si, 0], [si, co, 0], [0, 0, 1]])
-    total = size.copy()
-    for a, b in m.sides:  # the two edges of the sector are the same place one pole apart
-        Na, Nb = N_[:, a].copy(), N_[:, b].copy()
-        N_[:, a] -= Nb @ turn
-        N_[:, b] -= Na @ turn.T
-        total[a], total[b] = size[a] + size[b], size[a] + size[b]
-    N_ /= total[None, :, None]
-    P = np.concatenate([N_[:1], (N_[:-1] * dz[1:, None, None] + N_[1:] * dz[:-1, None, None]) / (dz[1:] + dz[:-1])[:, None, None], N_[-1:]])
+    P = m.around(m.sides, -1, np.pi / 3)
     out, th, ph = np.zeros((len(P), len(GRID_R), GRID_T, 3), np.float32), step * 60 / NM, -30 + 60 * np.arange(GRID_T) / GRID_T
     for i, r in enumerate(GRID_R):
         rotor = r < RM
@@ -305,6 +355,25 @@ def beyond(m, step):
         B = (X[:, corner] * w[None, :, :, None]).sum(2) * (1 - 2 * (k % 2))[None, :, None]
         out[:, i] = np.stack([B[..., 0] * c + B[..., 1] * sn, -B[..., 0] * sn + B[..., 1] * c, B[..., 2]], -1)
     return out
+
+
+def pack(X, ids, iqs, z, r, pairs, start, orders, name):
+    """The field past the end of the steel for the page, as waves around the shaft. X: B for every current d and q, height, radius, angle over one
+    pole from `start` on, and direction. Writes web/<name> and returns what the page has to know about it"""
+    n = X.shape[4]
+    ph = pairs * (start + np.pi / pairs * np.arange(n) / n)
+    C = np.zeros((*X.shape[:4], len(orders), 6))
+    for i, h in enumerate(orders):
+        for k in range(3):
+            C[..., i, 2 * k] = 2 / n * (X[..., k] * np.cos(h * ph)).sum(-1)
+            C[..., i, 2 * k + 1] = -2 / n * (X[..., k] * np.sin(h * ph)).sum(-1)
+    scale = np.abs(C).max((0, 1, 3, 4, 5))
+    raw = np.round(C / scale[None, None, :, None, None, None] * 32767).astype("<i2").tobytes()
+    packed = base64.b64encode(gzip.compress(raw, 9, mtime=0))
+    (WEB / name).write_bytes(packed)
+    print(f"{name}: {len(packed) / 1e6:.2f} MB as sent")
+    r5 = lambda x: np.round(x, 5).tolist()
+    return dict(id=np.asarray(ids).tolist(), iq=np.asarray(iqs).tolist(), z=r5(z), r=r5(r), waves=orders, angles=n, pairs=pairs, scale=[float(f"{v:.6g}") for v in scale])
 
 
 # ---------------------------------------------------------------- all currents and positions

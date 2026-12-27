@@ -45,4 +45,4 @@ export const lookup = (name, nt, nr, span) => `vec4 ${name}(sampler2D t,float f,
   return o;}
 `;
 /* the colours of the legends, as CSS */
-export const RAMP = { b: 'linear-gradient(90deg,#0b122e,#133380 15.9%,#1f69cc 34.1%,#6bb3f2 52.3%,#ededE6 67.3%,#fa9e33 76.4%,#db380f 88.6%,#940a0d)', e: 'linear-gradient(90deg,#a8dbff,#1a75eb 19%,#16171d 50%,#f27314 81%,#ffd485)', i: 'linear-gradient(90deg,#a8dbff,#1a75eb 19%,#16171d 50%,#f27314 81%,#ffd485)', s: 'linear-gradient(90deg,#1a21f2,#0d73ff 30%,#59e6ff 60%,#ffcc5c 82%,#ff4212)' };
+export const RAMP = { b: 'linear-gradient(90deg,#0b122e,#133380 15.9%,#1f69cc 34.1%,#6bb3f2 52.3%,#ededE6 67.3%,#fa9e33 76.4%,#db380f 88.6%,#940a0d)', e: 'linear-gradient(90deg,#a8dbff,#1a75eb 19%,#16171d 50%,#f27314 81%,#ffd485)', i: 'linear-gradient(90deg,#a8dbff,#1a75eb 19%,#16171d 50%,#f27314 81%,#ffd485)', j: 'linear-gradient(90deg,#1b1824,#5c1c4d 25%,#ba2b33 50%,#f57a1f 75%,#ffdb80)', s: 'linear-gradient(90deg,#1a21f2,#0d73ff 30%,#59e6ff 60%,#ffcc5c 82%,#ff4212)' };

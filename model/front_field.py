@@ -20,6 +20,8 @@ from scipy.interpolate import RectBivariateSpline
 from scipy.spatial import cKDTree
 
 import front_geom as FG
+from field3d import pack
+from front_3d import GAP
 from front_solver import *
 from losses import VOLTS, inverter, steel_loss
 from paths import CACHE, WEB
@@ -34,7 +36,6 @@ KEEP = dict(stator=(8, 4, 3, 2, 2, 1, 1), rotor=(8, 4, 3, 2))  # patterns per wa
 # resistances when warm: copper at 80 C, cast aluminium at 120 C
 R_WIRE = 1.72e-8 * (1 + 0.0039 * 60)
 R_CAST = 3.0e-8 * (1 + 0.0040 * 100)
-L_END = 31e-6  # H per phase: flux around the end turns, which a flat calculation can't see (estimated)
 VDC, PEAK = 355.0, 137e3
 
 
@@ -45,10 +46,23 @@ def resistance():
     copper = sum(Polygon(wires(k)).area for k in (0, 1)) * FILL / WIRES
     turn = 2 * (STACK + 1.35 * (RSI + RSO) / 2 * PITCH * 6 * DEG + 0.02)
     turns = WIRES * NS / 6 / PATHS
-    stator = R_WIRE * turn * turns / copper / PATHS
+    return R_WIRE * turn * turns / copper / PATHS, R_CAST * float(ends()["heat"])
+
+
+def textbook():
+    """the usual estimates for what lies outside the steel, to compare with the 3D solution: ohms of a bar with its share of both rings"""
+    from shapely.geometry import Polygon
+
     one = R_CAST * (STACK + 0.010) / Polygon(bar()).area
     seg = R_CAST * 2 * np.pi * (RING[1] + RING[2]) / 2 / NB / (RING[0] * (RING[2] - RING[1]))
-    return stator, one + 2 * seg / (4 * np.sin(np.pi * NP / 2 / NB) ** 2)
+    return one + 2 * seg / (4 * np.sin(np.pi * NP / 2 / NB) ** 2)
+
+
+def ends():
+    f = CACHE / "front_ends.npz"
+    if not f.exists():
+        sys.exit("run python3 model/front_3d.py first: torque, slip and voltage need the 3D solution of the ends")
+    return dict(np.load(f))
 
 
 def locate(V, T, P):
@@ -150,7 +164,39 @@ def patterns(X, n, r0, r1, span):
     return U / size[:, None, None], (C * size).reshape(*X.shape[:-2], n), 1 - w.sum() / np.trace(G)
 
 
+# ---------------------------------------------------------------- outside the steel
+
+
+def pack_ends():
+    """B in the space past the end of the steel, as the turning field sees it. Twelve of the thirty loads are enough for the picture"""
+    E = ends()
+    r, a, b = E["r"] > 0.035, [0, 1, 2, 4], [0, 2, 5]
+    return pack(E["F"].mean(2)[a][:, b][:, :, :, r], E["ID"][a], E["IQ"][b], E["z"], E["r"][r], NP // 2, 0.0, [1, 3, 5, 7], "front3d.bin.txt")
+
+
+def pack_cage():
+    """how the current spreads in the end rings, for the picture: A/mm2 for bars that carry 1 A at the peak (around the shaft, outwards, along it)"""
+    from shapely.geometry import Polygon
+
+    E, area = ends(), Polygon(bar(5)).area
+    up = (E["z"][1:] + E["z"][:-1])[1 : 1 + len(E["ring_J"])] / 2
+    inside = STACK / area / float(E["heat"])
+    print(f"cage: a bar and its share of both rings has {R_CAST * float(E['heat']) * 1e6:.1f} micro-ohms ({textbook() * 1e6:.1f} by the textbook); {100 - inside * 100:.0f} % of the heat arises outside the steel")
+    return dict(r=np.round(E["ring_r"], 5).tolist(), z=np.round(up, 5).tolist(), j=np.round(E["ring_J"] / 1e6, 5).tolist(), area=round(area * 1e6, 3), gap=GAP, ring=RING, inside=round(inside, 4))
+
+
 # ---------------------------------------------------------------- operating points
+
+
+def beyond_flat():
+    """what the 3D solution adds to the flat one, for every pair of currents: flux along the field and across it (Wb), flux per bar (Wb),
+    current of the bars (A), torque (Nm). Braking mirrors driving"""
+    E = ends()
+    assert (E["ID"] == ID).all() and (E["IQ"] == IQ[IQ >= 0]).all()
+    f, s = E["flat"].mean(2), E["solid"].mean(2)
+    both = lambda z, odd: np.concatenate([(-1 if odd else 1) * z[:, :0:-1], z], 1)
+    seen, flux, size, torque = s[..., 0] - f[..., 0], (s[..., 1] - f[..., 1]).real, (s[..., 2] - f[..., 2]).real, (s[..., 3] + s[..., 4] - f[..., 3]).real
+    return both(seen.real, False), both(seen.imag, True), both(flux, False), both(size, True), both(torque, True)
 
 
 def operating(F):
@@ -160,8 +206,9 @@ def operating(F):
     d, q = np.linspace(ID[0], ID[-1], 221), np.linspace(IQ[0], IQ[-1], 609)
     ld, lq, tq, flux, size, tooth, yoke = (up(F["rows"][..., k])(d, q) for k in range(7))
     D, Q = np.meshgrid(d, q, indexing="ij")
-    ld, lq = ld + L_END * D, lq + L_END * Q
-    slip = size * rb / (STACK * flux)  # rad/s, electrical: how much faster the field turns than the rotor
+    dld, dlq, dflux, dsize, dtq = (up(z)(d, q) for z in beyond_flat())
+    ld, lq, tq, flux, size = ld + dld, lq + dlq, tq + dtq, STACK * flux + dflux, size + dsize
+    slip = size * rb / flux  # rad/s, electrical: how much faster the field turns than the rotor
     cage = NB / 2 * size**2 * rb
     torques, speeds = np.arange(-220, 221, 20.0), np.arange(0, 18001, 500.0)
     kg_t = 7650 * 0.95 * STACK * NS * (SLOT_OUT - SLOT_IN) * 0.0039
@@ -215,7 +262,7 @@ def main():
     r5 = lambda x: np.round(np.asarray(x, float), 6).tolist()
     digits = dict(d=1, q=1, torque=1, volt=0, copper=0, iron=0, inverter=0, slip=2, bar=0, tooth=2, cage=0)
     info = dict(
-        nr=NR, nts=NTS, ntr=NTR, id=ID.tolist(), iq=IQ.tolist(), parts=parts, bars=NB, slots=NS, axis=float(AXIS), sa=SA, paths=PATHS, wires=WIRES, length=STACK, rs=resistance()[0], rb=resistance()[1], lend=L_END,
+        nr=NR, nts=NTS, ntr=NTR, id=ID.tolist(), iq=IQ.tolist(), parts=parts, bars=NB, slots=NS, axis=float(AXIS), sa=SA, paths=PATHS, wires=WIRES, length=STACK, rs=resistance()[0], rb=resistance()[1], ends=pack_ends(), cage=pack_cage(),
         r=dict(rm=RM, rso=RSO, rsi=RSI, rro=RRO, rri=RRI), slot=r5(slot()), wire=[r5(wires(0)), r5(wires(1))], bar=r5(bar(5)), phase=[[list(phase_of(k, n)) for k in range(NS)] for n in (0, 1)],
         op=dict(cols=COLS, torque=torques.tolist(), speed=speeds.tolist(), rows=[[[round(float(v), digits[c]) for c, v in zip(COLS, p)] for p in r] for r in op]),
     )  # fmt: skip

@@ -34,33 +34,53 @@ export class FrontField extends MotorMap {
     const e = field - axis; for (let k = 0; k < 3; k++) this.i[k] = d * Math.cos(e - k * 2 * Math.PI / 3) - q * Math.sin(e - k * 2 * Math.PI / 3); this.wave = [size, field]; this.th = th;
   }
 
-  /* the cut face: a disc across the shaft, looking at it from the car's left side */
-  mesh(engine, x, y, z) {
-    const { r, slot, wire, bar, slots, bars, phase, sa } = this.m, S = this.parts.stator, Q = this.parts.rotor, R = r.rso * 1.001; this.at = new THREE.Vector3(x, y, z); this.home = [x, y, z];
-    const k = this.k = { uVP: engine.U.uVP, uAt: { value: this.at }, uS: { value: S.tex }, uR: { value: Q.tex }, uTh: { value: 0 }, uI: { value: new THREE.Vector3() }, uWave: { value: new THREE.Vector2() }, uMode: { value: 0 }, uSl: { value: slot.map(V2) }, uW0: { value: wire[0].map(V2) }, uW1: { value: wire[1].map(V2) }, uBar: { value: bar.map(V2) }, uPh: { value: phase.map(l => l.map(([p, s]) => (p + 1) * s)).flat() } };
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-R, 0, -R, R, 0, -R, R, 0, R, -R, 0, R]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-    const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: k, side: THREE.DoubleSide,
-      vertexShader: 'precision highp float;in vec3 position;uniform mat4 uVP;uniform vec3 uAt;out vec2 vQ;void main(){vQ=vec2(-position.x,-position.z);gl_Position=uVP*vec4(position+uAt,1.);}',      // this motor sits in the car turned round
-      fragmentShader: `precision highp float;precision highp int;precision highp sampler2D;
+  /* what every picture of this cross-section needs to know: outlines of slots, wires and bars, and the solved field */
+  shapes() { const { slot, wire, bar } = this.m; return { uSl: { value: slot.map(V2) }, uW0: { value: wire[0].map(V2) }, uW1: { value: wire[1].map(V2) }, uBar: { value: bar.map(V2) } }; }
+  glsl() {
+    const { r, slot, wire, bar, bars, sa, nr } = this.m;
+    return `precision highp float;precision highp int;precision highp sampler2D;
 #define RM ${f(r.rm)}
 #define RSO ${f(r.rso)}
 #define RSI ${f(r.rsi)}
 #define RRO ${f(r.rro)}
 #define RRI ${f(r.rri)}
+#define PI ${Math.PI.toFixed(8)}
+#define BARW ${f(2 * Math.PI / bars)}
 ${COLORS}
-in vec2 vQ;out vec4 oC;uniform sampler2D uS,uR;uniform float uTh,uMode;uniform vec3 uI;uniform vec2 uWave,uSl[${slot.length}],uW0[${wire[0].length}],uW1[${wire[1].length}],uBar[${bar.length}];uniform float uPh[${slots * 2}];
+uniform vec2 uSl[${slot.length}],uW0[${wire[0].length}],uW1[${wire[1].length}],uBar[${bar.length}];
 ${outline('slotD', 'uSl', slot.length)}
 ${outline('wire0', 'uW0', wire[0].length)}
 ${outline('wire1', 'uW1', wire[1].length)}
 ${outline('barD', 'uBar', bar.length)}
-${lookup('pickS', S.nt, this.m.nr, Math.PI / 2)}
-${lookup('pickR', Q.nt, this.m.nr, Math.PI)}
+${lookup('pickS', this.parts.stator.nt, nr, Math.PI / 2)}
+${lookup('pickR', this.parts.rotor.nt, nr, Math.PI)}
+// the field at radius r and angle ph, with the rotor turned by th
+vec4 fieldAt(sampler2D S,sampler2D R,float r,float ph,float th,float turn,out float s,out float k){
+  if(r>RM){s=(ph-(${f(sa * RAD)}))/(90.*DEG);k=floor(s);return pickS(S,s-k,(r-RM)/(RSO-RM),RM,RSO)*(mod(k,2.)<.5?1.:-1.);}
+  s=(ph-th)/PI+BARW/2./PI;k=floor(s);return r>RRI?pickR(R,s-k,(r-RRI)/(RM-RRI),RRI,RM):vec4(0.);}
+// how far it is to the nearest outline of a slot, a bar or the steel itself
+float outlines(float r,float ph,float s,float k){
+  if(r>RM){float j=floor(ph/(DEG*6.)+.5),q=ph-j*DEG*6.;return min(min(abs(slotD(r*vec2(cos(q),sin(q)))),abs(r-RSI)),RSO-r);}
+  float x=(s-k)*PI-BARW/2.,q=x-floor(x/BARW+.5)*BARW;return min(abs(barD(r*vec2(cos(q),sin(q)))),min(RRO-r,r-RRI));}
+`;
+  }
+  /* the view in space (field3d.js): slices along the steel, where lines leave the end of the steel, and the pictures. This motor sits in the car turned round */
+  cut() { const P = this.parts, T = [P.stator.tex, P.rotor.tex]; return { slices: [-.5, -.3, -.1, .1, .3, .5].map(y => [y, 0]), feet: [.0385, .0465, .0545, .0620, .0692, .0745, .0815, .0890, .0970, .1050], turns: [-40.5, -31.5, -22.5, -13.5, -4.5, 4.5, 13.5, 22.5, 31.5, 40.5], gap: [.062, .070, .078], steps: [.0081, .0054], way: -1, kinds: [T, T] }; }
+  slices(d, q, field, th, size) { this.solve(d, q, field, th, size); const a = mod(th, 2 * Math.PI); return { angles: [a, 0, a, 0], end: mod(field / 2, 2 * Math.PI), d, q }; }
+
+  /* the cut face: a disc across the shaft, looking at it from the car's left side */
+  mesh(engine, x, y, z) {
+    const { r, slot, wire, bar, slots, phase } = this.m, S = this.parts.stator, Q = this.parts.rotor, R = r.rso * 1.001; this.at = new THREE.Vector3(x, y, z); this.home = [x, y, z];
+    const k = this.k = { uVP: engine.U.uVP, uAt: { value: this.at }, uS: { value: S.tex }, uR: { value: Q.tex }, uTh: { value: 0 }, uI: { value: new THREE.Vector3() }, uWave: { value: new THREE.Vector2() }, uMode: { value: 0 }, uPh: { value: phase.map(l => l.map(([p, s]) => (p + 1) * s)).flat() }, ...this.shapes() };
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-R, 0, -R, R, 0, -R, R, 0, R, -R, 0, R]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: k, side: THREE.DoubleSide,
+      vertexShader: 'precision highp float;in vec3 position;uniform mat4 uVP;uniform vec3 uAt;out vec2 vQ;void main(){vQ=vec2(-position.x,-position.z);gl_Position=uVP*vec4(position+uAt,1.);}',      // this motor sits in the car turned round
+      fragmentShader: `${this.glsl()}
+in vec2 vQ;out vec4 oC;uniform sampler2D uS,uR;uniform float uTh,uMode;uniform vec3 uI;uniform vec2 uWave;uniform float uPh[${slots * 2}];
 // the current: a cross flows away from you, a dot towards you, and size follows amperes
 float sign_(vec2 q,float I,float big){float m=big*sqrt(clamp(abs(I),0.,1.));vec2 v=vec2(q.x+q.y,q.x-q.y)*.7071;return I>0.?max(min(abs(v.x),abs(v.y))-big*.19,length(q)-m*1.12):length(q)-m*.72;}
 void main(){
-  float r=length(vQ),px=length(fwidth(vQ))*.7071;if(r>RSO)discard;float ph=atan(vQ.y,vQ.x);bool stator=r>RM;vec4 F=vec4(0.);
-  if(stator){float s=(ph-(${f(sa * RAD)}))/(90.*DEG),k=floor(s);F=pickS(uS,s-k,(r-RM)/(RSO-RM),RM,RSO)*(mod(k,2.)<.5?1.:-1.);}
-  else if(r>RRI){float s=(ph-uTh+${f(Math.PI / bars)})/PI_;F=pickR(uR,fract(s),(r-RRI)/(RM-RRI),RRI,RM);}
+  float r=length(vQ),px=length(fwidth(vQ))*.7071;if(r>RSO)discard;float ph=atan(vQ.y,vQ.x),s,k;bool stator=r>RM;vec4 F=fieldAt(uS,uR,r,ph,uTh,0.,s,k);
   float B=length(F.yz);bool cur=uMode>.5;vec3 field=cur?vec3(.115,.12,.145)+.05*smoothstep(0.,1.8,B):ramp(B),air=mix(vec3(.05,.055,.07),field,cur?.3:.55),col=field;float edge=1e3,cu=0.;
   if(stator){
     float j=floor(ph/(DEG*6.)+.5),a=ph-j*DEG*6.;vec2 p=r*vec2(cos(a),sin(a));int n=int(mod(j,${slots}.)+.5);float d=slotD(p);bool mouth=abs(p.y)<.0011;edge=r<RSI?1e3:abs(d);if(!mouth)edge=min(edge,abs(r-RSI));
@@ -72,7 +92,7 @@ void main(){
           vec2 mid=p-vec2(l==0?${f((wire[0][0][0] + wire[0][1][0]) / 2)}:${f((wire[1][0][0] + wire[1][1][0]) / 2)},0.);float mark=sign_(mid,I,.00125);if(!cur){cc=mix(cc,vec3(.12,.05,.03),clamp(.5-(length(mid)-.0019*sqrt(am))/px,0.,1.)*.75*smoothstep(.02,.1,am));cc=mix(cc,vec3(1.),clamp(.5-mark/px,0.,1.)*smoothstep(.02,.10,am));}
           col=mix(col,cc,clamp(.5-e/px,0.,1.));edge=min(edge,abs(e)+px*.6);cu=1.;}}}
   }else if(r>RRI){
-    float w=${f(2 * Math.PI / bars)},j=floor((ph-uTh)/w+.5),a=ph-uTh-j*w;vec2 p=r*vec2(cos(a),sin(a));edge=min(abs(r-RRO),r-RRI);if(r>RRO)col=air;
+    float w=BARW,j=floor((ph-uTh)/w+.5),a=ph-uTh-j*w;vec2 p=r*vec2(cos(a),sin(a));edge=min(abs(r-RRO),r-RRI);if(r>RRO)col=air;
     else if(r>.049){float d=barD(p);edge=min(edge,abs(d));if(d<px){float I=uWave.x*cos(2.*(j*w+uTh)-uWave.y)/1500.,am=clamp(abs(I),0.,1.);vec3 al=cur?twoway(I*1.25):mix(vec3(.50,.52,.55),vec3(.80,.83,.87),.2+.8*am);
         if(!cur){vec2 mid=p-vec2(.0600,0.);float mark=sign_(mid,I,.00105);al=mix(al,vec3(.10,.10,.13),clamp(.5-mark/px,0.,1.)*smoothstep(.02,.10,am));}
         col=mix(col,al,clamp(.5-d/px,0.,1.));cu=1.;}}
@@ -83,7 +103,7 @@ void main(){
     float bright=dot(col,vec3(.3,.55,.15));vec3 ink=mix(vec3(1.),vec3(.03,.07,.20),smoothstep(.52,.68,bright));col=cur?mix(col,vec3(1.),l*.22*(1.-cu)):mix(col,ink,l*.80*(1.-.75*cu));}
   float lw=max(px*.5,.00008);col=mix(col,vec3(.02,.02,.03),clamp(.5+(lw-edge)/px,0.,1.)*.80);
   oC=vec4(shown(lin(clamp(col,0.,1.))),1.);
-}`.replaceAll('PI_', Math.PI.toFixed(8)) });
+}` });
     const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.visible = false; return this.disc = mesh;
   }
   show(off) { const k = this.k; k.uTh.value = mod(this.th, 2 * Math.PI); k.uI.value.set(...this.i); k.uWave.value.set(this.wave[0], mod(this.wave[1], 2 * Math.PI)); this.at.set(this.home[0] + off[0], this.home[1] + off[1], this.home[2] + off[2]); }
